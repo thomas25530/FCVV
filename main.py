@@ -768,6 +768,16 @@ class MyApp(App):
         self.notifier = None
         self.notification_manager = NotificationManager(self)
 
+    def is_debug_mode(self):
+        try:
+            return (
+                self.config.getboolean("User", "dark_mode", fallback=False)
+                and self.config.getint("User", "refresh_interval", fallback=5) == 15
+                and self.config.getint("User", "news_period", fallback=15) == 60
+            )
+        except Exception:
+            return False
+    
     def get_application_config(self):
         return os.path.join(self.user_data_dir, 'fcvv.ini')
 
