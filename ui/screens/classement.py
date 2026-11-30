@@ -224,7 +224,7 @@ class ClassementScreen(Screen):
         self.table_area.clear_widgets()
         
         # 1. Calcul des largeurs
-        col_widths_dp = [40, 180, 45, 35, 35, 35, 35, 35, 40, 40, 35, 45]
+        col_widths_dp = [40, 180, 45, 40, 40, 40, 40, 40, 40, 40, 40, 45]
         adjusted_widths = [dp(w + (f_factor - 20) * 1.5) for w in col_widths_dp]
         min_table_width = sum(adjusted_widths)
 
