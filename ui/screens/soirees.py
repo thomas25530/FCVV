@@ -792,7 +792,7 @@ class SoireesScreen(Screen):
             return
         try:
             current_selection = str(self.year_spinner.text)
-            is_debug = getattr(app, 'debug_mode', False)
+            is_debug = app.is_debug_mode()
             tournois = app.app_config.get("tournoi", {}).get("tournois", [])
             years_to_show = set()
             for t in tournois:
@@ -911,7 +911,7 @@ class SoireesScreen(Screen):
             if not t_logic: 
                 return
                 
-            is_debug = getattr(app, 'debug_mode', False)
+            is_debug = app.is_debug_mode()
             current_struct_sig = self._structure_hash(t_logic, is_debug)
             current_scores_sig = self._scores_signature(t_logic)
             
@@ -998,7 +998,7 @@ class SoireesScreen(Screen):
             return
             
         app = App.get_running_app()
-        is_debug = getattr(app, 'debug_mode', False)
+        is_debug = app.is_debug_mode()
         
         # 1. Calcul des signatures de comparaison
         current_struct_sig = self._structure_hash(t_logic, is_debug)
@@ -1215,7 +1215,7 @@ class SoireesScreen(Screen):
         
     def build_matchs_view(self, tournoi, group_color=None):
         app = App.get_running_app()
-        is_debug = getattr(app, 'debug_mode', False)
+        is_debug = app.is_debug_mode()
         current_hash = self._structure_hash(tournoi, is_debug)
         if (self.current_tournoi is tournoi and
             current_hash == self._last_matchs_hash and
@@ -1584,7 +1584,7 @@ class SoireesScreen(Screen):
             return
             
         app = App.get_running_app()
-        is_debug = getattr(app, 'debug_mode', False)
+        is_debug = app.is_debug_mode()
         
         # 🔥 Utilisation du hash dédié au classement pour ne pas casser le scroll des Matchs
         current_hash = self._classement_hash(self.current_tournoi, is_debug)
