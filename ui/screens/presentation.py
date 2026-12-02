@@ -16,6 +16,9 @@ from kivy.effects.scroll import ScrollEffect
 from kivy.uix.widget import Widget
 from kivy.utils import platform
 
+import os
+from urllib.parse import urlparse
+
 class LoadingSpinner(Image):
     angle = NumericProperty(0)
     def __init__(self, **kwargs):
@@ -89,6 +92,33 @@ class PresentationScreen(Screen):
         
         self.add_widget(self.main_layout)
 
+    @staticmethod
+    def _detecter_type_doc(doc: dict) -> str:
+        """Retourne un badge court (ex: PDF, FORM, SHEET) ou une chaîne vide si inconnu."""
+        raw_type = str(doc.get("format") or doc.get("type") or "").strip().lower()
+        url = str(doc.get("url") or "").strip().lower()
+        path = urlparse(url).path if url else ""
+        ext = os.path.splitext(path)[1].lstrip(".")
+    
+        # 1. Cas explicites (clé type/format dans la config ou domaine connu)
+        if "pdf" in raw_type or ext == "pdf":
+            return "PDF"
+        if "form" in raw_type or "docs.google.com/forms" in url or "forms.gle" in url:
+            return "FORM"
+        if "sheet" in raw_type or "excel" in raw_type or "docs.google.com/spreadsheets" in url or ext in {"xlsx", "xls", "csv"}:
+            return "SHEET"
+        if "doc" in raw_type or "word" in raw_type or "docs.google.com/document" in url or ext in {"doc", "docx", "odt"}:
+            return "DOC"
+        if "slide" in raw_type or "ppt" in raw_type or "docs.google.com/presentation" in url or ext in {"ppt", "pptx", "odp"}:
+            return "SLIDES"
+    
+        # 2. Extension de fichier classique si présente
+        if ext and len(ext) <= 5 and ext.isalnum():
+            return ext.upper()
+    
+        # 3. Lien web générique sans extension explicite (ex: Google Drive folder, page web)
+        return ""
+    
     def _update_bg(self, instance, value):
         self.rect_bg.pos = instance.pos
         self.rect_bg.size = instance.size
@@ -226,11 +256,13 @@ class PresentationScreen(Screen):
                 for doc in docs:
                     name_key = 'nom_en' if lang == 'English' else 'nom'
                     btn_name = doc.get(name_key, doc.get("nom", "Document"))
+                    doc_type = self._detecter_type_doc(doc)
+                    btn_text = f"{btn_name} ({doc_type})" if doc_type else btn_name
                     
                     btn_height = dp(80) + dp(f_factor - 20)
                     
-                    pdf_btn = Button(
-                        text=f"{btn_name} (PDF)",
+                    doc_btn = Button(
+                        text=btn_text,
                         size_hint_y=None, height=btn_height,
                         background_normal='',
                         background_color=(0.9, 0.9, 0.9, 1),
@@ -239,9 +271,9 @@ class PresentationScreen(Screen):
                         font_size=f"{f_factor - 1}sp"
                     )
                     # Utilisation d'un attribut dynamique à la place du lambda
-                    pdf_btn.target_url = doc.get("url", "")
-                    pdf_btn.bind(on_release=self._on_pdf_released)
-                    self.content_layout.add_widget(pdf_btn)
+                    doc_btn.target_url = doc.get("url", "")
+                    doc_btn.bind(on_release=self._on_pdf_released)
+                    self.content_layout.add_widget(doc_btn)
 
         # --- ESPACE DE SÉCURITÉ ANDROID / DEBUG ---
         is_desktop_debug = True  # Mettez False une fois le debug terminé
