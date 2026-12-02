@@ -1468,15 +1468,26 @@ class VestiaireScreen(Screen):
         self._fetching_in_progress = True
         requested_cat = self.current_cat
         requested_tab = self.current_sub_tab
-        # Si silent=True, on ne vide PAS le layout avant la réponse
+        # N'afficher le message de chargement que si l'écran est vide et non silencieux
         if not silent:
             self.scroll_content.clear_widgets()
             self.scroll_content.opacity = 1
             self.scroll_content.do_scroll_y = True
-            self.scroll_content.add_widget(Label(text="Chargement des événements...",color=(1, 1, 1, 0.65),font_size=f"{get_user_font_size()}sp",halign="center",valign="middle",size_hint_y=None,height=dp(60),))
+            self.scroll_content.add_widget(
+                Label(
+                    text="Chargement des événements...",
+                    color=(1, 1, 1, 0.65),
+                    font_size=f"{get_user_font_size()}sp",
+                    halign="center",
+                    valign="middle",
+                    size_hint_y=None,
+                    height=dp(60),
+                )
+            )
         url = f"https://fcvv-api.onrender.com/convocations/{requested_cat}"
-        
         def normaliser_convocations(convocs):
+            if not isinstance(convocs, dict):
+                return {}
             resultat = {}
             for event_id, event in convocs.items():
                 if isinstance(event, dict):
@@ -1486,52 +1497,27 @@ class VestiaireScreen(Screen):
                 else:
                     resultat[event_id] = event
             return resultat
-        
         def apply_result(convocations):
             self._fetching_in_progress = False
-            if not convocations:
-                return
-            if (requested_cat == self.current_cat and requested_tab == self.current_sub_tab):
+            convocs_dict = convocations if isinstance(convocations, dict) else {}
+            if requested_cat == self.current_cat and requested_tab == self.current_sub_tab:
                 ancien = data.get("calendrier", {})
-                # Comparaison en ignorant le champ "categorie"
-                calendrier_modifie = (
-                    normaliser_convocations(ancien)
-                    !=
-                    normaliser_convocations(convocations)
-                )
-                # Mise à jour du cache
-                data["calendrier"] = convocations
-                # Rafraîchissement automatique si une vraie modification est détectée
-                if (
-                    calendrier_modifie
-                    and self.manager.current == "vestiaire"
-                    and self.current_sub_tab == "CALENDRIER"
-                ):
-                    print("[CONVOC] Changement detecte -> Refresh calendrier")
+                calendrier_modifie = (normaliser_convocations(ancien) != normaliser_convocations(convocs_dict))
+                # Met à jour le cache même si convocations est vide ({})
+                data["calendrier"] = convocs_dict
+                if ((calendrier_modifie or not silent) and self.manager.current == "vestiaire" and self.current_sub_tab == "CALENDRIER"):
                     self.render_content(data)
-        
-                # Premier chargement
-                elif (
-                    not silent
-                    and self.manager.current == "vestiaire"
-                ):
-                    self.render_content(data)
-    
         def do_request():
             try:
-                is_windows = (platform == "win")
+                is_windows = platform == "win"
                 headers = self.get_user_header()
-                response = requests.get(url,headers=headers,timeout=10,verify=not is_windows)
-                convs = (
-                    response.json()
-                    if response.status_code == 200
-                    else {}
-                )
+                response = requests.get(url, headers=headers, timeout=10, verify=not is_windows)
+                convs = response.json() if response.status_code == 200 else {}
             except Exception as e:
                 print(f"[CONVOC ERROR] {e}")
                 convs = {}
-            Clock.schedule_once(lambda dt: apply_result(convs),0)
-        threading.Thread(target=do_request,daemon=True).start()
+            Clock.schedule_once(lambda dt: apply_result(convs), 0)
+        threading.Thread(target=do_request, daemon=True).start()
 
 
     
