@@ -638,6 +638,13 @@ class LoginScreen(Screen):
                     if chk.active
                 ]
                 app = App.get_running_app()
+                if not selectionnes:
+                    self.show_popup(
+                        "Sélection requise",
+                        "Vous devez sélectionner au minimum "
+                        "un joueur ou le rôle COACH / STAFF."
+                    )
+                    return
                 # Fermer la popup de sélection
                 popup.dismiss()
                 # ==========================================================
