@@ -184,6 +184,34 @@ class LoginScreen(Screen):
         self.layout.add_widget(BoxLayout()) 
         self.add_widget(self.layout)
 
+    def normaliser_nom_prenom(self, texte):
+        """
+        Normalise :
+        JEAN-PIERRE -> Jean-Pierre
+        jEaN-pIeRrE -> Jean-Pierre
+        o'neill -> O'Neill
+        de la cruz -> De La Cruz
+        """
+        texte = str(texte).strip()
+        if not texte:
+            return ""
+        mots = []
+        for mot in texte.split():
+            parties_tiret = []
+            for partie in mot.split("-"):
+                parties_apostrophe = []
+                for morceau in partie.split("'"):
+                    if morceau:
+                        parties_apostrophe.append(
+                            morceau[0].upper() +
+                            morceau[1:].lower()
+                        )
+                    else:
+                        parties_apostrophe.append("")
+                parties_tiret.append("'".join(parties_apostrophe))
+            mots.append("-".join(parties_tiret))
+        return " ".join(mots)
+    
     def charger_identite(self, nom_complet):
         nom_complet = (nom_complet or "").strip()
         if not nom_complet:
@@ -767,8 +795,8 @@ class LoginScreen(Screen):
         if nom_enregistre:
             nom = nom_enregistre
         else:
-            nom_famille = self.nom_famille_input.text.strip()
-            prenom = self.prenom_input.text.strip()
+            nom_famille = self.normaliser_nom_prenom(self.nom_famille_input.text)
+            prenom = self.normaliser_nom_prenom(self.prenom_input.text)
         
             if not nom_famille or not prenom:
                 self.show_popup(
