@@ -1032,8 +1032,12 @@ class HomeScreen(Screen):
             item_date = self._parse_date(item.get("date", ""))
             if item_date != datetime.min:
                 valid_dates_found = True
-                if item_date < oldest_date: oldest_date = item_date
-                if item_date >= limit_date: self.filtered_news_cache.append(item)
+                if item_date < oldest_date:
+                    oldest_date = item_date
+                if item_date >= limit_date:
+                    self.filtered_news_cache.append(item)
+        # TRI DU PLUS RECENT AU PLUS ANCIEN
+        self.filtered_news_cache.sort(key=lambda x: self._parse_date(x.get("date", "")),reverse=True)
         if valid_dates_found and limit_date < oldest_date:
             self.has_reached_end = True
 
