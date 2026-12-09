@@ -22,6 +22,7 @@ from kivy.utils import platform
 from kivy.core.window import Window
 
 from kivy.uix.textinput import TextInput
+from kivy.uix.popup import Popup
 
 from core.planning import PlanningScreen
 from core.stock import StockScreen
@@ -289,11 +290,11 @@ class BenevolesScreen(Screen):
     # ---------------------------------------------------------
     def on_enter(self, *args):
         self.update_ui_from_config()
-
+    
     def on_leave(self, *args):
         if platform == "ios":
             Window.softinput_mode = ""
-    
+
     def get_benevoles_data(self):
         try:
             app = App.get_running_app()
@@ -307,6 +308,12 @@ class BenevolesScreen(Screen):
 
     def update_ui_from_config(self):
         self.benevoles_data = self.get_benevoles_data()
+        app = App.get_running_app()
+        config = getattr(app, "app_config", {}) or {}
+        tournoi = config.get("tournoi", {}) or {}
+        appli = tournoi.get("appli", {}) or {}
+        benevoles = appli.get("benevoles", {}) or {}
+        self.documents_password = benevoles.get("documents_password","")
         self.selected_pole = None
         self.display_current_tab()
 
@@ -1010,6 +1017,81 @@ class BenevolesScreen(Screen):
             self.add_empty_message("Aucun document associé aux pôles.")
         self.add_bottom_safe_spacing()
 
+    def open_document(self, document):
+        if not isinstance(document, dict):
+            return
+        url = document.get("url", "")
+        if not url:
+            return
+        if document.get("confidentiel", False):
+            self.ask_document_password(url)
+        else:
+            self.open_url(url)
+    
+    def ask_document_password(self, url):
+        content = BoxLayout(orientation="vertical",spacing=self.get_dp(10),padding=self.get_dp(15))
+        content.add_widget(
+            self.make_label(
+                "Document confidentiel\nSaisissez le mot de passe :",
+                halign="center",
+                color=self.COLOR_WHITE,
+            )
+        )
+        password_input = TextInput(
+            multiline=False,
+            password=True,
+            hint_text="Mot de passe",
+            size_hint_y=None,
+            height=self.get_dp(45)
+        )
+        password_input.bind(
+            on_text_validate=lambda x:
+            self.validate_document_password(
+                popup,
+                password_input.text,
+                url
+            )
+        )
+        content.add_widget(password_input)
+        buttons = BoxLayout(
+            size_hint_y=None,
+            height=self.get_dp(45),
+            spacing=self.get_dp(10)
+        )
+        popup = Popup(
+            title="Accès sécurisé",
+            content=content,
+            size_hint=(0.85, None),
+            height=self.get_dp(250),
+            auto_dismiss=False
+        )
+        cancel_button = Button(text="Annuler")
+        validate_button = Button(text="Valider")
+        buttons.add_widget(cancel_button)
+        buttons.add_widget(validate_button)
+        content.add_widget(buttons)
+        cancel_button.bind(on_release=lambda x: popup.dismiss())
+        validate_button.bind(
+            on_release=lambda x:
+            self.validate_document_password(
+                popup,
+                password_input.text,
+                url
+            )
+        )
+        popup.open()
+    
+    def show_security_error(self):
+        popup = Popup(title="Erreur",content=Label(text="Mot de passe incorrect"),size_hint=(0.7, 0.3))
+        popup.open()
+    
+    def validate_document_password(self, popup, entered_password, url):
+        if entered_password.strip() == self.documents_password.strip():
+            popup.dismiss()
+            self.open_url(url)
+        else:
+            self.show_security_error()
+            print("[SECURITY] Mot de passe incorrect")
     
     def display_document_list(self, documents):
         for document in documents:
@@ -1031,7 +1113,31 @@ class BenevolesScreen(Screen):
             # Lien
             url = document.get("url", "")
             if url:
-                self.add_card_button(card, "Ouvrir le document", url)
+                if document.get("confidentiel", False):
+                    self.add_to_card(
+                        card,
+                        "/!\ Document confidentiel",
+                        font_size="14sp",
+                        bold=True,
+                        color="#DC2626"
+                    )
+                button = Button(
+                    text="Ouvrir le document",
+                    size_hint_y=None,
+                    height=self.get_dp(40),
+                    background_normal="",
+                    background_down="",
+                    background_color=get_color_from_hex(
+                        self.COLOR_LIGHT_BLUE
+                    ),
+                    color=get_color_from_hex(
+                        self.COLOR_PRIMARY
+                    ),
+                    font_size=self.get_sp(13),
+                    bold=True
+                )
+                button.bind(on_release=lambda instance,doc=document:self.open_document(doc))
+                card.add_widget(button)
             else:
                 self.add_to_card(card,"Lien à renseigner", font_size="14sp",color=self.COLOR_MUTED)
             self.content.add_widget(card)
