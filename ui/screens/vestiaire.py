@@ -373,6 +373,7 @@ class StatsTableRow(BoxLayout):
 # ==============================================================================
 class MessageBubble(BoxLayout):
     def __init__(self,msg_data,is_me,show_author=True,est_admin=False,can_delete=False,on_delete=None,font_size=15,**kwargs,):
+        self.on_reply = kwargs.pop("on_reply", None)
         super().__init__(orientation="vertical",size_hint_y=None,padding=[dp(10) if is_me else dp(60),0,dp(60) if is_me else dp(10),0,],**kwargs,)
         self.msg_data = msg_data
         self.can_delete = can_delete
@@ -393,6 +394,24 @@ class MessageBubble(BoxLayout):
             Color(*bg)
             self.bubble.rect = RoundedRectangle(pos=self.bubble.pos, size=self.bubble.size, radius=[dp(16)])
         self.bubble.bind(pos=lambda _, v: setattr(self.bubble.rect, "pos", v),size=lambda _, v: setattr(self.bubble.rect, "size", v),)
+        reply = msg_data.get("reply_to")
+        if reply:
+            reply_text = reply.get("contenu", "")
+            if len(reply_text) > 60:
+                reply_text = reply_text[:60] + "..."
+            quote = Label(
+                text=f"[b]{reply.get('auteur', '')}[/b]\n{reply_text}",
+                markup=True,
+                size_hint=(None, None),
+                color=(0.8, 0.8, 0.8, 1),
+                font_size=f"{max(8, font_size - 4)}sp",
+                text_size=(Window.width * 0.55, None),
+                halign="left",
+                valign="middle"
+            )
+            quote.texture_update()
+            quote.size = (quote.texture_size[0] + dp(10),quote.texture_size[1] + dp(10))
+            self.bubble.add_widget(quote)
         # Auteur & Contenu
         if show_author:
             auth_text = f"[b]{'[!] ' if est_admin else ''}{escape_markup(msg_data.get('auteur', ''))}[/b]"
@@ -401,7 +420,7 @@ class MessageBubble(BoxLayout):
 
         self.content = Label(text=msg_data.get("contenu", ""),markup=True,font_size=f"{max(10, font_size - 2)}sp",size_hint=(None, None),halign="left",valign="top",text_size=(Window.width * 0.7 - dp(40), None),)
         self.bubble.add_widget(self.content)
-
+        
         # Datetime parsing
         ts_str = ""
         if ts_raw := msg_data.get("timestamp"):
@@ -418,19 +437,66 @@ class MessageBubble(BoxLayout):
         self.timestamp = Label(text=(f"[color={'FFFFFF' if is_me or est_admin else 'AAAAAA'}]{ts_str}[/color]"),markup=True,size_hint_x=1,halign="right",valign="middle",)
         self.timestamp.bind(size=lambda inst, v: setattr(inst, "text_size", v))
         bottom_row.add_widget(self.timestamp)
-        if can_delete:
-            del_btn = Button(text="×",size_hint=(None, None),size=(dp(24), dp(24)),font_size=f"{max(12, font_size - 2)}sp",background_normal="",background_color=(0, 0, 0, 0),)
-            with del_btn.canvas.before:
-                Color(0, 0, 0, 0.3)
-                del_btn.circle = Ellipse(pos=del_btn.pos, size=del_btn.size)
-            del_btn.bind(pos=lambda inst, v: setattr(inst.circle, "pos", v),size=lambda inst, v: setattr(inst.circle, "size", v),)
-            msg_id = msg_data.get("id") or msg_data.get("_id")
-            if on_delete and msg_id:
-                del_btn.bind(on_release=lambda *_: on_delete(msg_id))
-            bottom_row.add_widget(del_btn)
         self.bubble.add_widget(bottom_row)
         Clock.schedule_once(self.finalize_layout, 0)
         self.add_widget(self.bubble)
+        self._long_press_event = None
+        self.bubble.bind(on_touch_down=self._on_touch_down,on_touch_up=self._on_touch_up)
+        self.on_delete = on_delete
+    
+    # =============================================================
+    # MEME FONCTION QUE WHATSAPP - COPIER SUPPRIMER REPONDRE
+    # =============================================================
+    def _on_touch_down(self, widget, touch):
+        if self.bubble.collide_point(*touch.pos):
+            self._long_press_event = Clock.schedule_once(
+                lambda dt: self.show_context_menu(),
+                0.6
+            )
+        return False
+    
+    def _on_touch_up(self, widget, touch):
+        if self._long_press_event:
+            self._long_press_event.cancel()
+            self._long_press_event = None
+        return False
+    
+    def show_context_menu(self):
+        content = BoxLayout(orientation="vertical",spacing=dp(10),padding=dp(10) )
+        btn_copy = Button(text="Copier",size_hint_y=None, height=dp(50))
+        btn_cancel = Button(text="Annuler",size_hint_y=None,height=dp(50) )
+        btn_reply = Button(text="Répondre",size_hint_y=None,height=dp(50))
+        content.add_widget(btn_copy)
+        content.add_widget(btn_reply)
+        if self.can_delete:
+            btn_delete = Button(text="Supprimer",size_hint_y=None,height=dp(50))
+            content.add_widget(btn_delete)
+        content.add_widget(btn_cancel)
+        popup_height = dp(240) if self.can_delete else dp(190)
+        popup = Popup( title="Message",content=content,size_hint=(0.8, None),height=popup_height)
+        btn_copy.bind(on_release=lambda *_: self.copy_message(popup) )
+        btn_cancel.bind(on_release=popup.dismiss)
+        btn_reply.bind(on_release=lambda *_: self.reply_message(popup))
+        if self.can_delete:
+            btn_delete.bind(on_release=lambda *_: self.delete_current_message(popup))
+        popup.open()
+    
+    def copy_message(self, popup):
+        texte = self.msg_data.get("contenu", "")
+        Clipboard.copy(texte)
+        popup.dismiss()
+        print("Message copie")
+    
+    def reply_message(self, popup):
+        popup.dismiss()
+        if self.on_reply:
+            self.on_reply(self.msg_data)
+    
+    def delete_current_message(self, popup):
+        popup.dismiss()
+        msg_id = self.msg_data.get("id") or self.msg_data.get("_id")
+        if self.on_delete and msg_id:
+            self.on_delete(msg_id)
     # =============================================================
     # DIMENSIONS
     # =============================================================
@@ -564,6 +630,9 @@ class ChatView(BoxLayout):
         if not self.is_admin_only or self.user_role == "ADMIN":
             # On garde l'input_box à sa taille normale d'origine avec un espacement ajusté
             self.input_box = BoxLayout(size_hint_y=None, height=dp(50), spacing=dp(10), padding=dp(5))
+            self.reply_label = Label(text="",markup=True,size_hint_y=None,height=0,halign="left",valign="middle")
+            self.reply_label.bind(size=lambda inst, val: setattr(inst, "text_size", val))
+            self.add_widget(self.reply_label)
             self.input_field = TextInput(hint_text="Message...",multiline=True,size_hint_y=None,height=dp(40),font_size=f"{fs + 2}sp",padding=[dp(10), dp(8)],)
 
             def ajuster_hauteur(instance, min_height):
@@ -596,6 +665,22 @@ class ChatView(BoxLayout):
         # 2. Appel Firebase / API en arrière-plan
         self.fetch_messages()
         self.refresh_event = Clock.schedule_interval(self.fetch_messages, 5)
+        self.reply_to = None
+
+    def reply_to_message(self, msg):
+        if not hasattr(self, "reply_label"):
+            return
+        self.reply_to = {
+            "auteur": msg.get("auteur"),
+            "contenu": msg.get("contenu")
+        }
+        auteur = msg.get("auteur", "")
+        contenu = msg.get("contenu", "")
+        if len(contenu) > 50:
+            contenu = contenu[:50] + "..."
+        self.reply_label.text = (f"[b]Réponse à {auteur}[/b]\n{contenu}")
+        self.reply_label.height = dp(50)
+        self.input_field.focus = True
 
     def scroll_smart_position(self, *args):
         self.msg_container.canvas.ask_update()
@@ -682,6 +767,7 @@ class ChatView(BoxLayout):
                     est_admin=est_admin,
                     can_delete=can_delete,
                     on_delete=self.delete_message,
+                    on_reply=self.reply_to_message,
                     font_size=fs,
                 )
             )
@@ -772,18 +858,30 @@ class ChatView(BoxLayout):
             #self.input_field.height = dp(40)
             #self.input_box.height = dp(50)
 
+    def clear_reply(self):
+        self.reply_label.text = ""
+        self.reply_label.height = 0
+    
     def _send_message_thread(self, mon_nom, text, user_role):
         try:
+            reply_data = None
+            if self.reply_to:
+                reply_data = {
+                    "auteur": self.reply_to.get("auteur"),
+                    "contenu": self.reply_to.get("contenu")
+                }
             headers = {"nom_parent": mon_nom}
             is_windows = platform == "win"
             requests.post(
                 f"https://fcvv-api.onrender.com/chat/{self.categorie}",
                 headers=headers,
-                json={"auteur": mon_nom, "contenu": text, "role": user_role},
+                json={"auteur": mon_nom, "contenu": text, "role": user_role,"reply_to": reply_data},
                 timeout=10,
                 verify=not is_windows,
             )
             Clock.schedule_once(lambda dt: self.fetch_messages())
+            self.reply_to = None
+            Clock.schedule_once(lambda dt: self.clear_reply())
         except Exception as e:
             print(f"Erreur envoi message: {e}")
 
