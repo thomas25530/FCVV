@@ -538,7 +538,8 @@ class HomeScreen(Screen):
         # SUPPRESSON MECANISME PULL TO REFRESH
         #self._is_refreshing = False 
         self.KIVY_BLUE = (30/255, 58/255, 138/255, 1)
-        self.current_max_days = self._get_step_days()
+        self._configured_news_step = self._get_step_days()
+        self.current_max_days = self._configured_news_step
         self.filtered_news_cache = []   
         self.displayed_titles_set = set() 
         self.has_reached_end = False
@@ -556,9 +557,11 @@ class HomeScreen(Screen):
             do_scroll_x=False,
             bar_width=0,
             scroll_type=['content'],
-            always_overscroll=True
+            always_overscroll=False
         )
         self.scroll.scroll_distance = dp(20)
+        self.scroll.do_scroll_y = False
+        self._last_scroll_debug = 0
         self.scroll_content = BoxLayout(orientation="vertical", size_hint_y=None, spacing=dp(20), padding=[0, dp(20), 0, dp(100)])
         self.scroll_content.bind(minimum_height=self.scroll_content.setter('height'))
         # SUPPRESSON MECANISME PULL TO REFRESH
@@ -644,6 +647,23 @@ class HomeScreen(Screen):
 #         self._is_refreshing = False
 #===============================================================================
         
+    def debug_home_state(self, origin):
+        app = App.get_running_app()
+        print(
+            f"\n[HOME DEBUG][{origin}]"
+            f"\n  token             = {self._generation_token}"
+            f"\n  is_generating     = {self.is_generating}"
+            f"\n  is_updating       = {self.is_updating}"
+            f"\n  is_fetching_remote = {getattr(app, 'is_fetching_remote', None)}"
+            f"\n  news_cache        = {len(self.filtered_news_cache)}"
+            f"\n  displayed_titles  = {len(self.displayed_titles_set)}"
+            f"\n  news_children     = {len(self.news_layout.children)}"
+            f"\n  last_config_hash  = {self.last_config_hash}"
+            f"\n  loader_visible    = {self.main_loader.opacity > 0}"
+            f"\n  scroll_y          = {self.scroll.scroll_y:.3f}"
+            f"\n"
+        )
+    
     def rediriger_actualite(self, actu):
         try:
             target = actu.get("target", {})
@@ -736,8 +756,9 @@ class HomeScreen(Screen):
         self.rect_bg.size = instance.size
         
     def update_ui_from_config(self, *args, force=False):
-        
+        self.debug_home_state("UPDATE_UI_START")
         if self.is_updating:
+            self.debug_home_state("UPDATE_BLOCKED")
             return False
         app = App.get_running_app()
         has_config = hasattr(app, "app_config") and bool(app.app_config)
@@ -752,7 +773,7 @@ class HomeScreen(Screen):
         # --- CORRECTION 1 : Récupérer le réglage utilisateur actuel ---
         configured_step = self._get_step_days()
         period_changed = False
-        if self.current_max_days == 0 or (force and self.current_max_days != configured_step):
+        if self.current_max_days <= 0:
             self.current_max_days = configured_step
             period_changed = True
         fcvv_data = app.app_config.get("fcvv", {})
@@ -811,13 +832,14 @@ class HomeScreen(Screen):
                 return
             configured_step = self._get_step_days()
             current_font_size = get_user_font_size()
-            period_changed = self.current_max_days != configured_step
+            period_changed = configured_step != self._configured_news_step
+            if period_changed:
+                self._configured_news_step = configured_step
+                self.current_max_days = configured_step
             font_changed = (
                 getattr(self, "_last_known_font_size", None)
                 != current_font_size
             )
-            if period_changed:
-                self.current_max_days = configured_step
             if font_changed:
                 self._last_known_font_size = current_font_size
             news_list = (app_config.get("fcvv", {}).get("appli", {}).get("news", []))
@@ -864,7 +886,7 @@ class HomeScreen(Screen):
     
     def on_enter(self, *args):
         """Vérifie les mises à jour à l'entrée sur Home."""
-        print("[HOME LIFECYCLE] on_enter")
+        self.debug_home_state("ON_ENTER")
         app = App.get_running_app()
         if app is None:
             print("[HOME LIFECYCLE] Application indisponible")
@@ -886,14 +908,14 @@ class HomeScreen(Screen):
         Clock.schedule_once(self._check_data_changes, 0.5)
     
     def _finish_news_generation(self, generation_token=None, dt=None):
-        """Termine uniquement la génération active."""
+        self.debug_home_state("BEFORE_FINISH")
         if generation_token is None:
             print("[GEN FINISH] Token absent : finalisation ignoree")
             return
         if generation_token != self._generation_token:
-            print(f"[GEN FINISH IGNORED] token={generation_token} | active={self._generation_token}")
             return
         generation_hash = getattr(self, "_active_generation_hash", None)
+        reset_position = getattr(self, "_generation_clear_all", False)
         self.is_generating = False
         self.is_updating = False
         self.show_main_loader(False)
@@ -907,6 +929,10 @@ class HomeScreen(Screen):
         self.no_news_label.opacity = (1 if len(self.news_layout.children) == 0 else 0)
         if generation_hash is not None:
             self.last_config_hash = generation_hash
+        self.debug_home_state("AFTER_FINISH")
+        if reset_position:
+            self.scroll.scroll_y = 1.0
+        self.scroll.do_scroll_y = True
     
     # ================= FUSION UNIQUE ET NETTOYAGE =================
     def _generate_news_ui(self, clear_all=True, generation_token=None):
@@ -924,6 +950,7 @@ class HomeScreen(Screen):
         # ============================================================
         self._debug_generation_id = getattr(self, '_debug_generation_id', 0) + 1
         generation_id = self._debug_generation_id
+        self.debug_home_state("GENERATE_START")
         # Figer les actualités utilisées pour cette génération
         generation_news = list(self.filtered_news_cache)
         # Calculer leur signature une seule fois
@@ -931,6 +958,7 @@ class HomeScreen(Screen):
         self._active_generation_hash = generation_hash
         # ============================================================
         self.is_generating = True
+        self._generation_clear_all = clear_all
         if clear_all:
             self.news_layout.clear_widgets()
             self.displayed_titles_set = set()
@@ -1009,6 +1037,7 @@ class HomeScreen(Screen):
         # ============================================================
         def safe_process_next_card(dt):
             if generation_token != self._generation_token:
+                self.debug_home_state("GENERATION_INTERRUPTED")
                 return False
             try:
                 result = process_next_card(dt)
