@@ -356,40 +356,85 @@ class NewsCard(ButtonBehavior, BoxLayout):
             self.active = False
             for event in self._check_events:
                 Clock.unschedule(event)
-            self._check_events = []
-    
+            self._check_events.clear()
+        else:
+            self.active = True
+
     def _build_media_zone(self):
         if not self.image_list:
             return None
-        carousel = Carousel(direction='right', loop=True, size_hint=(None, None), size=(dp(320), dp(220)))
+        carousel = Carousel(direction='right',loop=True,size_hint=(None, None),size=(dp(320), dp(220)))
         carousel.ignore_perpendicular_swipes = True
         carousel.move_threshold = dp(30)
         carousel.pos_hint = {'center_x': 0.5}
         app = App.get_running_app()
         total_images = len(self.image_list)
+        slides = []
+        # ---------------------------------------------------------
+        # 1. CREATION DES EMPLACEMENTS SANS CHARGER LES IMAGES
+        # ---------------------------------------------------------
         for url in self.image_list:
-            if not url:
-                continue
             container = FloatLayout()
             container.bind(on_touch_up=self._on_image_touch)
-            # 1. Image principale (masquée par défaut)
-            img = Image(fit_mode="contain", opacity=0, size_hint=(1, 1))
+            img = Image(fit_mode="contain", opacity=0,size_hint=(1, 1))
             container.add_widget(img)
-            # --- CORRECTION CRITIQUE : CAS OÙ L'URL EST DÉJÀ UN CHEMIN LOCAL ---
-            if os.path.exists(url) and os.path.isfile(url):
-                img.source = url
+            slide = {
+                "url": url,
+                "container": container,
+                "img": img,
+                "loaded": False,
+                "loading": False,
+                "loader": None,
+                "event": None
+            }
+            slides.append(slide)
+            if total_images > 1:
+                badge = GalleryBadge(count=total_images - 1)
+                badge.pos_hint = {'right': 0.95, 'top': 0.95}
+                container.add_widget(badge)
+            carousel.add_widget(container)
+        # ---------------------------------------------------------
+        # 2. CHARGEMENT D'UNE IMAGE A LA DEMANDE
+        # ---------------------------------------------------------
+        def load_slide(index):
+            if not self.active:
+                return
+            if index < 0 or index >= len(slides):
+                return
+            slide = slides[index]
+            if slide["loaded"] or slide["loading"]:
+                return
+            slide["loading"] = True
+            url = slide["url"]
+            img = slide["img"]
+            container = slide["container"]
+            # -----------------------------------------------------
+            # IMAGE LOCALE OU CACHE
+            # -----------------------------------------------------
+            local_path = None
+            if os.path.isfile(url):
+                local_path = url
+            else:
+                url_hash = hashlib.md5(url.encode()).hexdigest()
+                local_path = os.path.join(app.cache_images_dir,f"img_{url_hash}.jpg")
+            if os.path.isfile(local_path):
+                img.source = local_path
                 img.opacity = 1
-                img.reload()
-                if total_images > 1:
-                    badge = GalleryBadge(count=total_images - 1)
-                    badge.pos_hint = {'right': 0.95, 'top': 0.95}
-                    container.add_widget(badge)
-                carousel.add_widget(container)
-                continue # On passe directement à l'image suivante, pas de téléchargement !
-            # 2. Préparation du Loader visuel si c'est bien une URL distante
+                slide["loaded"] = True
+                slide["loading"] = False
+                return
+            # -----------------------------------------------------
+            # IMAGE DISTANTE : AFFICHAGE DU LOADER
+            # -----------------------------------------------------
             loader = Image(
-                source=os.path.join(app.directory, "assets", "icons", "loading_wheel.png"),
-                size_hint=(None, None), size=(dp(40), dp(40)),
+                source=os.path.join(
+                    app.directory,
+                    "assets",
+                    "icons",
+                    "loading_wheel.png"
+                ),
+                size_hint=(None, None),
+                size=(dp(40), dp(40)),
                 pos_hint={'center_x': 0.5, 'center_y': 0.5}
             )
             with loader.canvas.before:
@@ -397,97 +442,88 @@ class NewsCard(ButtonBehavior, BoxLayout):
                 loader.rot = Rotate(angle=0)
             with loader.canvas.after:
                 PopMatrix()
-                
-            def update_rot_origin(*args, l=loader):
-                l.rot.origin = l.center
-            loader.bind(pos=update_rot_origin, size=update_rot_origin)
-            
-            def init_rot(dt, l=loader):
-                l.rot.origin = l.center
-            Clock.schedule_once(init_rot, 0.1)
-            
-            def spin_loader(dt, l=loader, card=self):
-                if not l.parent or not card.active or not card.parent:
-                    return False 
-                l.rot.angle -= dt * 180
+            loader.bind(
+                pos=lambda inst, val: setattr(
+                    loader.rot, "origin", inst.center
+                ),
+                size=lambda inst, val: setattr(
+                    loader.rot, "origin", inst.center
+                )
+            )
+            container.add_widget(loader)
+            slide["loader"] = loader
+            def spin_loader(dt):
+                if not self.active or not loader.parent:
+                    return False
+                loader.rot.angle -= dt * 180
                 return True
-            # 3. Logique d'aiguillage Cache VS Réseau (pour les vraies URL)
-            url_hash = hashlib.md5(url.encode()).hexdigest()
-            local_path = os.path.join(app.cache_images_dir, f"img_{url_hash}.jpg")
-            if os.path.exists(local_path):
-                # CAS 1 : IMAGE DÉJÀ TÉLÉCHARGÉE
-                img.source = local_path
-                img.opacity = 1
-                img.reload()
-                if total_images > 1:
-                    badge = GalleryBadge(count=total_images - 1)
-                    badge.pos_hint = {'right': 0.95, 'top': 0.95}
-                    container.add_widget(badge)
-            else:
-                # L'image n'est pas sur le disque, on ajoute le loader visuel
-                container.add_widget(loader)
-                loader.spin_event = Clock.schedule_interval(spin_loader, 1/30)
-                # --- CORRECTION DU VERROU SYNCHRONISÉ ---
-                if url in app.images_currently_downloading:
-                    # CAS 2 : UNE AUTRE CARTE OU LE CENTRAL TÉLÉCHARGE DÉJÀ CETTE IMAGE !
-                    def watch_file_appearance(dt, path=local_path, target_img=img, target_loader=loader):
-                        if not self.active or not self.parent:
-                            return False # Stop si la vue a changé
-                        if os.path.exists(path):
-                            self._on_download_complete(target_img, target_loader, path)
-                            return False # Stopper l'écouteur
-                        return True # Continuer à écouter
-                    Clock.schedule_interval(watch_file_appearance, 0.2)
+            slide["event"] = Clock.schedule_interval(spin_loader, 1 / 30)
+            self._check_events.append(slide["event"])
+            # -----------------------------------------------------
+            # FINALISATION DU CHARGEMENT
+            # -----------------------------------------------------
+            def finish_loading(path):
+                if not self.active:
+                    return
+                if slide["event"]:
+                    Clock.unschedule(slide["event"])
+                    slide["event"] = None
+                if os.path.isfile(path):
+                    img.source = path
+                    img.opacity = 1
+                    slide["loaded"] = True
                 else:
-                    # CAS 3 : L'IMAGE N'EST PAS EN TRAIN D'ÊTRE TÉLÉCHARGÉE -> On s'en occupe
-                    app.images_currently_downloading.add(url) # On pose le verrou global synchronisé
-                    def request_download(target_url, path, target_img, target_loader):
-                        try:
-                            if not target_url.startswith(('http://', 'https://')):
-                                print(f"[Alerte] URL invalide : {target_url}")
-                                return
-                            r = requests.get(target_url, timeout=10, verify=False)
-                            if r.status_code == 200:
-                                with open(path, 'wb') as f:
-                                    f.write(r.content)
-                                Clock.schedule_once(lambda dt: self._on_download_complete(target_img, target_loader, path))
-                        except Exception as e:
-                            print(f"Erreur telechargement : {e}")
-                        finally:
-                            # LIBÉRATION DU VERROU SYNCHRONISÉ quoi qu'il arrive
-                            app.images_currently_downloading.discard(target_url)
-                    threading.Thread(
-                        target=request_download,
-                        args=(url, local_path, img, loader),
-                        daemon=True
-                    ).start()
-            carousel.add_widget(container)
-        return carousel
-
-    def _on_download_complete(self, img, loader, path):
-        if not self.active: 
-            return
-        # Arrêt sécurisé du thread d'animation de la roue attaché au loader
-        if hasattr(loader, 'spin_event'):
-            Clock.unschedule(loader.spin_event)
-            
-        def finalize(dt):
-            if not os.path.exists(path):
-                print(f"Erreur : Fichier introuvable a {path}")
+                    print(f"[HOME IMAGE] Fichier introuvable : {path}")
+                slide["loading"] = False
+                if loader.parent:
+                    loader.parent.remove_widget(loader)
+            # -----------------------------------------------------
+            # IMAGE DEJA EN COURS DE TELECHARGEMENT
+            # -----------------------------------------------------
+            if url in app.images_currently_downloading:
+                def watch_file(dt):
+                    if not self.active:
+                        return False
+                    if os.path.isfile(local_path):
+                        finish_loading(local_path)
+                        return False
+                    return True
+                event = Clock.schedule_interval(watch_file, 0.2)
+                self._check_events.append(event)
                 return
-            img.source = path
-            img.reload()
-            img.texture_update()
-            img.opacity = 1
-            if loader.parent:
-                loader.parent.remove_widget(loader)
-            if len(self.image_list) > 1 and img.parent:
-                badge_exists = any(isinstance(child, GalleryBadge) for child in img.parent.children)
-                if not badge_exists:
-                    badge = GalleryBadge(count=len(self.image_list) - 1)
-                    badge.pos_hint = {'right': 0.95, 'top': 0.95}
-                    img.parent.add_widget(badge)
-        Clock.schedule_once(finalize, 0.05)
+            # -----------------------------------------------------
+            # NOUVEAU TELECHARGEMENT
+            # -----------------------------------------------------
+            if not url.startswith(("http://", "https://")):
+                finish_loading("")
+                return
+            app.images_currently_downloading.add(url)
+            def request_download():
+                try:
+                    response = requests.get(url,timeout=10,verify=False)
+                    if response.status_code == 200:
+                        with open(local_path, "wb") as f:
+                            f.write(response.content)
+                        Clock.schedule_once(lambda dt: finish_loading(local_path),0)
+                    else:
+                        Clock.schedule_once(lambda dt: finish_loading(""),0)
+                except Exception as e:
+                    print(f"[HOME IMAGE] Erreur telechargement : {e}")
+                    Clock.schedule_once(lambda dt: finish_loading(""),0)
+                finally:
+                    app.images_currently_downloading.discard(url)
+            threading.Thread(target=request_download,daemon=True).start()
+        # ---------------------------------------------------------
+        # 3. CHARGEMENT AU CHANGEMENT D'IMAGE
+        # ---------------------------------------------------------
+        def on_carousel_index(instance, index):
+            Clock.schedule_once(lambda dt: load_slide(index),0)
+        carousel.bind(index=on_carousel_index)
+        # ---------------------------------------------------------
+        # 4. CHARGEMENT INITIAL DIFFERE
+        # ---------------------------------------------------------
+        Clock.schedule_once(lambda dt: load_slide(0), 0.1)
+        return carousel
 
     def _on_image_touch(self, instance, touch):
         if not instance.collide_point(*touch.pos):
@@ -520,8 +556,6 @@ class NewsCard(ButtonBehavior, BoxLayout):
         if not self.target:
             return
         try:
-            print(f"[ACTU] Clic sur : {self.card_title}")
-            print(f"[ACTU] Target : {self.target}")
             App.get_running_app().root.sm.get_screen("home" ).rediriger_actualite(self.news_data)
         except Exception as e:
             print(f"[ACTU] Erreur redirection : {e}")
@@ -533,7 +567,6 @@ class HomeScreen(Screen):
         self.last_config_hash = None
         self.is_generating = False
         self.is_updating = False
-        self.is_fetching_remote = False
         self._generation_token = 0
         # SUPPRESSON MECANISME PULL TO REFRESH
         #self._is_refreshing = False 
@@ -561,7 +594,6 @@ class HomeScreen(Screen):
         )
         self.scroll.scroll_distance = dp(20)
         self.scroll.do_scroll_y = False
-        self._last_scroll_debug = 0
         self.scroll_content = BoxLayout(orientation="vertical", size_hint_y=None, spacing=dp(20), padding=[0, dp(20), 0, dp(100)])
         self.scroll_content.bind(minimum_height=self.scroll_content.setter('height'))
         # SUPPRESSON MECANISME PULL TO REFRESH
@@ -615,6 +647,7 @@ class HomeScreen(Screen):
         self.main_layout.add_widget(self.container)
         self.main_layout.add_widget(self.main_loader)
         self.add_widget(self.main_layout)
+        
     # SUPPRESSON MECANISME PULL TO REFRESH
 #===============================================================================
 #     def _check_refresh(self, *args):
@@ -646,24 +679,7 @@ class HomeScreen(Screen):
 #             self.show_main_loader(False)
 #         self._is_refreshing = False
 #===============================================================================
-        
-    def debug_home_state(self, origin):
-        app = App.get_running_app()
-        print(
-            f"\n[HOME DEBUG][{origin}]"
-            f"\n  token             = {self._generation_token}"
-            f"\n  is_generating     = {self.is_generating}"
-            f"\n  is_updating       = {self.is_updating}"
-            f"\n  is_fetching_remote = {getattr(app, 'is_fetching_remote', None)}"
-            f"\n  news_cache        = {len(self.filtered_news_cache)}"
-            f"\n  displayed_titles  = {len(self.displayed_titles_set)}"
-            f"\n  news_children     = {len(self.news_layout.children)}"
-            f"\n  last_config_hash  = {self.last_config_hash}"
-            f"\n  loader_visible    = {self.main_loader.opacity > 0}"
-            f"\n  scroll_y          = {self.scroll.scroll_y:.3f}"
-            f"\n"
-        )
-    
+
     def rediriger_actualite(self, actu):
         try:
             target = actu.get("target", {})
@@ -756,9 +772,7 @@ class HomeScreen(Screen):
         self.rect_bg.size = instance.size
         
     def update_ui_from_config(self, *args, force=False):
-        self.debug_home_state("UPDATE_UI_START")
         if self.is_updating:
-            self.debug_home_state("UPDATE_BLOCKED")
             return False
         app = App.get_running_app()
         has_config = hasattr(app, "app_config") and bool(app.app_config)
@@ -773,6 +787,7 @@ class HomeScreen(Screen):
         # --- CORRECTION 1 : Récupérer le réglage utilisateur actuel ---
         configured_step = self._get_step_days()
         period_changed = False
+        
         if self.current_max_days <= 0:
             self.current_max_days = configured_step
             period_changed = True
@@ -809,24 +824,20 @@ class HomeScreen(Screen):
         return True
     
     def _check_data_changes(self, dt=None):
-        """Compare les données actuelles avec celles affichées.
-        Ajoute des logs détaillés et réessaie si une opération est en cours.
-        """
+        """Vérifie les actualités disponibles sans attendre le réseau."""
         try:
-            # ---------------------------------------------------------
-            # 1. Vérifier l'application
-            # ---------------------------------------------------------
             app = App.get_running_app()
             if not app:
-                print("[HOME CHECK][ERREUR] App.get_running_app() retourne None")
+                print("[HOME CHECK] Application indisponible")
                 return
-            if getattr(app, "is_fetching_remote", False):
-                Clock.schedule_once(self._check_data_changes, 0.5)
-                return
+            # Récupérer la configuration AVANT de l'utiliser
             app_config = getattr(app, "app_config", None)
+            news = ((app_config or {}).get("fcvv", {}).get("appli", {}).get("news", []))
+            # Attendre uniquement la disponibilité du cache
             if not app_config:
                 Clock.schedule_once(self._check_data_changes, 0.5)
                 return
+            # Éviter les générations simultanées
             if self.is_updating or self.is_generating:
                 Clock.schedule_once(self._check_data_changes, 0.5)
                 return
@@ -836,38 +847,32 @@ class HomeScreen(Screen):
             if period_changed:
                 self._configured_news_step = configured_step
                 self.current_max_days = configured_step
-            font_changed = (
-                getattr(self, "_last_known_font_size", None)
-                != current_font_size
-            )
+            font_changed = (getattr(self, "_last_known_font_size", None) != current_font_size)
             if font_changed:
                 self._last_known_font_size = current_font_size
-            news_list = (app_config.get("fcvv", {}).get("appli", {}).get("news", []))
-            if not isinstance(news_list, (list, tuple)):
+            if not isinstance(news, (list, tuple)):
+                print("[HOME CHECK] Format des actualites invalide")
                 return
-            previous_cache_count = len(getattr(self, "filtered_news_cache", []))
-            self._filter_news_by_date(news_list)
-            filtered_count = len(self.filtered_news_cache)
+            self._filter_news_by_date(news)
             current_hash = self._build_news_signature(self.filtered_news_cache)
             hash_changed = current_hash != self.last_config_hash
             force_update = (period_changed or font_changed or hash_changed)
             if len(self.news_layout.children) == 0:
                 force_update = True
             if force_update:
-                self.show_main_loader(True)
-                result = self.update_ui_from_config(force=True)
+                self.update_ui_from_config(force=True)
             else:
                 self.show_main_loader(False)
-        except Exception as exc:
+        except Exception:
             import traceback
             traceback.print_exc()
-        finally:
-            print("[HOME CHECK] <<< FIN DE LA VERIFICATION")
-    
+            # Éviter une roue infinie après une erreur
+            if not self.is_updating and not self.is_generating:
+                self.show_main_loader(False)
+
     def _build_news_signature(self, news_list):
         if not news_list:
             return "empty"
-    
         stable_data = []
         for item in news_list:
             if isinstance(item, dict):
@@ -881,25 +886,23 @@ class HomeScreen(Screen):
                     "images": item.get("images") or item.get("image") or [],
                     "type": str(item.get("type") or "")
                 })
-    
         return hashlib.md5(json.dumps(stable_data, sort_keys=True).encode("utf-8")).hexdigest()
     
     def on_enter(self, *args):
-        """Vérifie les mises à jour à l'entrée sur Home."""
-        self.debug_home_state("ON_ENTER")
+        """Affiche les données disponibles sans attendre le réseau."""
         app = App.get_running_app()
         if app is None:
-            print("[HOME LIFECYCLE] Application indisponible")
+            print("[HOME] Application indisponible")
             return
         if len(self.news_layout.children) == 0:
             self.show_main_loader(True)
-        # Si un téléchargement réseau est déjà en cours, on ne fait rien pour éviter les doublons
-        if getattr(app, "is_fetching_remote", False):
-            print("[HOME LIFECYCLE] Telechargement reseau deja en cours.")
-            return
-        Clock.schedule_once(self._check_data_changes, 0.2)
-        # Et on lance la vérification réseau en arrière-plan au cas où le serveur a changé entre-temps
-        app.start_network_tasks()
+        # Vérification locale immédiate, même si le réseau travaille.
+        Clock.schedule_once(self._check_data_changes, 0)
+        # Démarrer le réseau uniquement si nécessaire.
+        if not getattr(app, "is_fetching_remote", False):
+            app.start_network_tasks()
+        else:
+            print("[HOME] Reseau deja actif, affichage du cache autorise")
     
     def on_resume(self, *args):
         """Vérifie les actualités au retour au premier plan."""
@@ -908,7 +911,6 @@ class HomeScreen(Screen):
         Clock.schedule_once(self._check_data_changes, 0.5)
     
     def _finish_news_generation(self, generation_token=None, dt=None):
-        self.debug_home_state("BEFORE_FINISH")
         if generation_token is None:
             print("[GEN FINISH] Token absent : finalisation ignoree")
             return
@@ -929,7 +931,6 @@ class HomeScreen(Screen):
         self.no_news_label.opacity = (1 if len(self.news_layout.children) == 0 else 0)
         if generation_hash is not None:
             self.last_config_hash = generation_hash
-        self.debug_home_state("AFTER_FINISH")
         if reset_position:
             self.scroll.scroll_y = 1.0
         self.scroll.do_scroll_y = True
@@ -945,12 +946,6 @@ class HomeScreen(Screen):
         elif generation_token != self._generation_token:
             return
         Clock.unschedule(self.force_stop_loader)
-        # ============================================================
-        # DEBUG : IDENTIFIANT UNIQUE DE GENERATION
-        # ============================================================
-        self._debug_generation_id = getattr(self, '_debug_generation_id', 0) + 1
-        generation_id = self._debug_generation_id
-        self.debug_home_state("GENERATE_START")
         # Figer les actualités utilisées pour cette génération
         generation_news = list(self.filtered_news_cache)
         # Calculer leur signature une seule fois
@@ -1030,14 +1025,16 @@ class HomeScreen(Screen):
                 )
                 self.news_layout.add_widget(card)
             except Exception as e:
-                print(f"[UI ERROR] Generation carte #{generation_id} : {e}")
+                print(
+                    f"[UI ERROR] Generation de l'actualite "
+                    f"{item.get('title', '')!r} : {e}"
+                )
             return True
         # ============================================================
         # LANCEMENT DU CALLBACK
         # ============================================================
         def safe_process_next_card(dt):
             if generation_token != self._generation_token:
-                self.debug_home_state("GENERATION_INTERRUPTED")
                 return False
             try:
                 result = process_next_card(dt)
