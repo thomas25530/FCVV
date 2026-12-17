@@ -2394,6 +2394,8 @@ class MyApp(App):
     def load_remote_config(self):
         """Optimise : Telecharge intelligemment sans bloquer l'interface et ne chaine les preloads que si necessaire."""
         import yaml
+        YamlLoader = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
+        print(f"[CONFIG PERF] YAML Loader : {YamlLoader.__name__}")
         import requests
         import hashlib
         import os
@@ -2415,12 +2417,13 @@ class MyApp(App):
                 if os.path.exists(cache_path):
                     try:
                         with open(cache_path, "r", encoding="utf-8") as f:
-                            cached_data[key] = yaml.safe_load(f) or {}
+                            cached_data[key] = yaml.load(f, Loader=YamlLoader) or {}
                     except Exception as e:
                         print(f"[CACHE ERROR] {filename}: {e}")
             if cached_data:
                 self.app_config.update(cached_data)
-            
+                # Notifier Home dès que le cache local est disponible.
+                Clock.schedule_once(self._update_home_screen, 0)
             #===================================================================
             # if getattr(self, "last_config_hash", None) is None:
             #     news_data = (self.app_config.get("fcvv", {}).get("appli", {}).get("news", []))
@@ -2431,7 +2434,6 @@ class MyApp(App):
             #     )
             #===================================================================
             # Gestion sécurisée du certificat SSL
-
             is_windows = (platform == 'win')
 
             # 2. Requêtes réseau optimisées
@@ -2470,7 +2472,7 @@ class MyApp(App):
                             # Fichier modifié sur le serveur
                             with open(cache_path, "wb") as f:
                                 f.write(content)
-                            parsed_yaml = yaml.safe_load(content.decode("utf-8", errors="ignore")) or {}
+                            parsed_yaml = yaml.load(content.decode("utf-8", errors="ignore"),Loader=YamlLoader) or {}
                             updated_data[key] = parsed_yaml
                             if key == "tournoi":
                                 tournoi_changed = True
@@ -2484,7 +2486,6 @@ class MyApp(App):
             finally:
                 session.close()  # Libère les sockets Windows immédiatement
 
-            # 3. Application ciblée des changements sur le thread UI
             # 3. Application ciblée des changements sur le thread UI
             def finalize(dt):
                 try:
