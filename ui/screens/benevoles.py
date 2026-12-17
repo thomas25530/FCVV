@@ -1063,6 +1063,7 @@ class BenevolesScreen(Screen):
             content=content,
             size_hint=(0.85, None),
             height=self.get_dp(250),
+            pos_hint={"center_x": 0.5, "top": 0.95},
             auto_dismiss=False
         )
         cancel_button = Button(text="Annuler")
