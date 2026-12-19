@@ -569,6 +569,17 @@ class IOSNotificationManager(NotificationManager):
             traceback.print_exc()
             return False
     
+    def remettre_zero_badge_ios(self):
+        try:
+            if self.UNCenter is None:
+                return False
+            self.UNCenter.setBadgeCount_withCompletionHandler_(0, None )
+            print("[FCVV iOS] Badge remis a zero.")
+            return True
+        except Exception as e:
+            print(f"[FCVV iOS] Erreur badge : {e!r}")
+            return False
+    
     def annuler_toutes_notifications_barre(self):
         """Supprime les notifications livrées et celles en attente sur iOS."""
         try:
@@ -577,6 +588,7 @@ class IOSNotificationManager(NotificationManager):
                 return False
             self.UNCenter.removeAllDeliveredNotifications()
             self.UNCenter.removeAllPendingNotificationRequests()
+            self.remettre_zero_badge_ios()
             print("[FCM iOS] Toutes les notifications livrees et en attente ont ete supprimees.")
             return True
         except Exception as e:
