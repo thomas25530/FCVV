@@ -472,11 +472,35 @@ jobs:
               // Permet à iOS d'appeler willPresentNotification lorsque
               // l'application est au premier plan.
               // ==========================================================
-          
+              
               UNUserNotificationCenter *center =
                   [UNUserNotificationCenter currentNotificationCenter];
-          
+              
               center.delegate = self;
+              
+              NSUserDefaults *defaults =
+                  [NSUserDefaults standardUserDefaults];
+              
+              NSString *badgeInitKey =
+                  @"FCVV_BADGE_INITIALISE_PREMIERE_INSTALLATION";
+              
+              if (![defaults boolForKey:badgeInitKey]) {
+                  NSLog(@"[FCVV BADGE] Première installation : remise à zéro.");
+              
+                  [[UIApplication sharedApplication]
+                      setApplicationIconBadgeNumber:0];
+              
+                  [defaults setBool:YES forKey:badgeInitKey];
+                  [defaults synchronize];
+              
+                  NSLog(@"[FCVV BADGE] Initialisation terminée.");
+              } else {
+                  NSLog(@"[FCVV BADGE] Déjà initialisé : aucun changement.");
+              }
+              
+              // ==========================================================
+              // FIN INITIALISATION PREMIERE INSTALLATION
+              // ==========================================================
               '''
           
               launch_pattern = re.compile(
@@ -967,6 +991,7 @@ jobs:
           # ============================================================
           
           main_imports = [
+              "#import <UIKit/UIKit.h>",
               "#import <UserNotifications/UserNotifications.h>",
               "#import <FirebaseCore/FirebaseCore.h>",
               "#import <FirebaseMessaging/FirebaseMessaging.h>",
@@ -1207,6 +1232,14 @@ jobs:
               raise SystemExit(
                   "❌ UNUserNotificationCenter.delegate = self absent du SDL"
               )
+          if "FCVV_BADGE_INITIALISE_PREMIERE_INSTALLATION" not in final_sdl:
+              raise SystemExit("❌ Initialisation première installation du badge absente")
+          if "setApplicationIconBadgeNumber:0" not in final_sdl:
+              raise SystemExit("❌ Remise à zéro initiale du badge absente")
+          if "[defaults setBool:YES forKey:badgeInitKey]" not in final_sdl:
+              raise SystemExit("❌ Enregistrement du marqueur de première installation absent")
+          if "#import <UIKit/UIKit.h>" not in final_main:
+              raise SystemExit("❌ UIKit import absent de main.m")
           
           if "fcvvConfigureFirebaseAndNotifications" in final_sdl:
               raise SystemExit(
