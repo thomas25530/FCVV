@@ -1403,7 +1403,7 @@ class EventManager:
                             joueurs_layout.add_widget(row)
     
                         container_joueurs_section.add_widget(joueurs_layout)
-                       def ouvrir_terrain(*_):
+                        def ouvrir_terrain(*_):
                             def nom_cb(cb):
                                 return (cb.nom_joueur + " " + cb.prenom_joueur).strip()
                             selection = [nom_cb(cb) for cb in checkboxes_joueurs if cb.active]
