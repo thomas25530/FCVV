@@ -24,6 +24,8 @@ import os
 from pathlib import Path
 from kivy.app import App
 
+from core.composition_graphique import ouvrir_composition
+
 def obtenir_dossier_documents():
     if platform == "android":
         try:
@@ -331,6 +333,278 @@ def generer_pdf_convocation(match_info, tous_les_joueurs=None):
             pdf.ln(5)
             pdf.set_font("DejaVu","",8)
             pdf.multi_cell(0,5,notes)
+        # ---------------------------------------------------------
+        # COMPOSITION GRAPHIQUE DE L'EQUIPE
+        # ---------------------------------------------------------
+        def ajouter_composition_pdf():
+            formation = match_info.get("formation_tactique", "")
+            positions = match_info.get("positions_tactiques") or {}
+            details = match_info.get("details_composition") or {}
+    
+            # Ne rien afficher si aucune composition n'a été enregistrée.
+            if not isinstance(positions, dict) or not positions:
+                return
+    
+            positions = {
+                str(k): v for k, v in positions.items()
+                if str(k).isdigit() and v
+            }
+    
+            if not positions:
+                return
+    
+            try:
+                format_jeu = int(details.get("__format_jeu__", 11))
+            except (ValueError, TypeError):
+                format_jeu = 11
+    
+            formations = {
+                5: {
+                    "2-2": (2, 2),
+                    "1-2-1 (Losange)": (1, 2, 1),
+                    "2-1-1": (2, 1, 1),
+                    "1-3": (1, 3),
+                    "3-1": (3, 1),
+                },
+                8: {
+                    "3-3-1": (3, 3, 1),
+                    "3-2-2": (3, 2, 2),
+                    "2-3-2": (2, 3, 2),
+                    "2-4-1": (2, 4, 1),
+                    "3-1-3": (3, 1, 3),
+                    "2-2-3": (2, 2, 3),
+                    "4-2-1": (4, 2, 1),
+                    "4-1-2": (4, 1, 2),
+                    "1-4-2": (1, 4, 2),
+                    "1-3-3": (1, 3, 3),
+                },
+                11: {
+                    "4-4-2": (4, 4, 2),
+                    "4-3-3": (4, 3, 3),
+                    "4-2-3-1": (4, 2, 3, 1),
+                    "3-5-2": (3, 5, 2),
+                    "3-4-3": (3, 4, 3),
+                    "5-3-2": (5, 3, 2),
+                    "5-4-1": (5, 4, 1),
+                    "4-5-1": (4, 5, 1),
+                }
+            }
+    
+            if format_jeu not in (5, 8, 11):
+                format_jeu = 11
+    
+            if formation == "Custom":
+                lignes = (
+                    (1, 1, 2, 1) if format_jeu == 5 else
+                    (1, 3, 3, 1) if format_jeu == 8 else
+                    (1, 4, 4, 2)
+                )
+            else:
+                formation_valide = formations[format_jeu].get(formation)
+                if not formation_valide:
+                    return
+                lignes = (1,) + formation_valide
+    
+            # Prévoir une page supplémentaire si nécessaire.
+            hauteur_section = 105
+            if pdf.get_y() + hauteur_section > pdf.h - 12:
+                pdf.add_page()
+    
+            section("Composition de l'équipe")
+    
+            pdf.set_font("DejaVu", "", 10)
+            pdf.set_text_color(40, 40, 40)
+            pdf.cell(
+                0, 7,
+                f"Formation : {formation}  |  Football à {format_jeu}",
+                ln=1
+            )
+    
+            # Dimensions du terrain dans la page PDF.
+            x = pdf.l_margin + 3
+            y = pdf.get_y() + 2
+            largeur = pdf.w - pdf.l_margin - pdf.r_margin - 6
+            hauteur = 78
+    
+            # Terrain vert.
+            pdf.set_fill_color(35, 112, 62)
+            pdf.set_draw_color(255, 255, 255)
+            pdf.rect(x, y, largeur, hauteur, style="DF")
+    
+            # Lignes du terrain.
+            pdf.set_line_width(0.35)
+            pdf.line(
+                x, y + hauteur / 2,
+                x + largeur, y + hauteur / 2
+            )
+    
+            # Cercle central.
+            diametre = min(largeur * 0.20, hauteur * 0.25)
+            pdf.ellipse(
+                x + largeur / 2 - diametre / 2,
+                y + hauteur / 2 - diametre / 2,
+                diametre, diametre
+            )
+    
+            # Surfaces de réparation.
+            surface_largeur = largeur * 0.22
+            surface_hauteur = hauteur * 0.16
+    
+            pdf.rect(
+                x + (largeur - surface_largeur) / 2,
+                y,
+                surface_largeur,
+                surface_hauteur
+            )
+            pdf.rect(
+                x + (largeur - surface_largeur) / 2,
+                y + hauteur - surface_hauteur,
+                surface_largeur,
+                surface_hauteur
+            )
+    
+            # Positions personnalisées enregistrées.
+            custom_positions = details.get("__custom_positions__", {})
+            if not isinstance(custom_positions, dict):
+                custom_positions = {}
+    
+            # Dessin d'un maillot simplifié.
+            def dessiner_maillot(cx, cy, numero, nom, info):
+                largeur_maillot = 8
+                hauteur_maillot = 9
+    
+                mx = cx - largeur_maillot / 2
+                my = cy - hauteur_maillot / 2
+    
+                # Manches.
+                # Couleur spéciale pour le capitaine.
+                est_capitaine = bool(info.get("capitaine", False))
+                
+                if est_capitaine:
+                    pdf.set_fill_color(255, 190, 35)
+                else:
+                    pdf.set_fill_color(20, 65, 145)
+                pdf.rect(mx - 2, my + 1, 3, 3, style="F")
+                pdf.rect(mx + largeur_maillot - 1, my + 1, 3, 3, style="F")
+    
+                # Corps du maillot.
+                pdf.rect(
+                    mx, my,
+                    largeur_maillot, hauteur_maillot,
+                    style="F"
+                )
+    
+                # Numéro.
+                pdf.set_font("DejaVu-Bold", "", 7)
+                pdf.set_text_color(255, 255, 255)
+                numero_txt = str(numero) if numero else "-"
+                pdf.set_xy(mx, my + 2.5)
+                pdf.cell(largeur_maillot, 4, numero_txt, align="C")
+    
+                # Marqueur du capitaine.
+                if est_capitaine:
+                    pdf.set_font("DejaVu-Bold", "", 7)
+                    pdf.set_text_color(90, 55, 0)
+                    pdf.set_xy(mx + largeur_maillot - 1, my - 2)
+                    pdf.cell(5, 3, "C", align="C")
+                
+                # Nom du joueur.
+                pdf.set_font("DejaVu-Bold", "", 5.5)
+                pdf.set_text_color(255, 255, 255)
+                nom_affiche = str(nom).strip()
+                if len(nom_affiche) > 20:
+                    nom_affiche = nom_affiche[:19] + "…"
+    
+                pdf.set_xy(cx - 16, my + hauteur_maillot + 1)
+                pdf.cell(32, 3, nom_affiche, align="C")
+    
+                # Indicateurs sous forme de petits symboles.
+                icones = []
+                carton = str(info.get("carton", "")).lower()
+    
+                if carton == "jaune":
+                    icones.append(("J", (255, 210, 0)))
+                elif carton == "rouge":
+                    icones.append(("R", (220, 30, 30)))
+                elif carton == "double":
+                    icones.append(("2J", (245, 160, 0)))
+    
+                if info.get("blesse"):
+                    icones.append(("B", (220, 30, 30)))
+    
+                try:
+                    buts = max(0, int(info.get("buts", 0) or 0))
+                except (ValueError, TypeError):
+                    buts = 0
+    
+                if buts:
+                    icones.append((f"G{buts}", (255, 255, 255)))
+    
+                # Affichage des indicateurs sous le nom.
+                depart_x = cx - (len(icones) * 5) / 2
+                for index, (symbole, couleur) in enumerate(icones):
+                    ix = depart_x + index * 5
+                    pdf.set_fill_color(*couleur)
+                    pdf.set_draw_color(40, 40, 40)
+                    pdf.rect(ix, my + hauteur_maillot + 4, 4, 3, style="DF")
+                    pdf.set_font("DejaVu-Bold", "", 4)
+                    pdf.set_text_color(0, 0, 0)
+                    pdf.set_xy(ix, my + hauteur_maillot + 4)
+                    pdf.cell(4, 3, symbole, align="C")
+    
+            # Placement des titulaires.
+            index = 0
+    
+            for rang, nombre in enumerate(lignes):
+                for colonne in range(nombre):
+                    cle = str(index)
+                    nom = positions.get(cle)
+    
+                    if not nom:
+                        index += 1
+                        continue
+    
+                    info = details.get(nom, {})
+                    if not isinstance(info, dict):
+                        info = {}
+    
+                    if formation == "Custom":
+                        position = custom_positions.get(cle)
+    
+                        if isinstance(position, (list, tuple)) and len(position) == 2:
+                            try:
+                                nx = min(1, max(0, float(position[0])))
+                                ny = min(1, max(0, float(position[1])))
+                            except (ValueError, TypeError):
+                                nx = (colonne + 1) / (nombre + 1)
+                                ny = .10 + .80 * rang / max(1, len(lignes) - 1)
+                        else:
+                            nx = (colonne + 1) / (nombre + 1)
+                            ny = .10 + .80 * rang / max(1, len(lignes) - 1)
+                    else:
+                        nx = (colonne + 1) / (nombre + 1)
+                        ny = .10 + .80 * rang / max(1, len(lignes) - 1)
+    
+                    # Kivy utilise une origine en bas à gauche.
+                    # Le PDF utilise une origine en haut à gauche.
+                    cx = x + nx * largeur
+                    cy = y + (1 - ny) * hauteur
+    
+                    dessiner_maillot(
+                        cx,
+                        cy,
+                        info.get("numero", ""),
+                        nom,
+                        info
+                    )
+    
+                    index += 1
+    
+            # Repositionner le curseur après le terrain.
+            pdf.set_y(y + hauteur + 5)
+            pdf.set_text_color(40, 40, 40)
+    
+        ajouter_composition_pdf()
         # ========================================================
         # JOUEURS
         # ========================================================
@@ -933,8 +1207,16 @@ class EventManager:
                 form_box.add_widget(container_joueurs_section)
     
                 checkboxes_joueurs = []
+                composition_etat = {
+                    "formation": match_info_match.get("formation_tactique", "4-4-2"),
+                    "positions": dict(match_info_match.get("positions_tactiques") or {}),
+                    "details": dict(match_info_match.get("details_composition") or {}),
+                }
     
                 def actualiser_section_joueurs(checkbox, value):
+                    # Mémoriser la distance de défilement depuis le haut.
+                    ancienne_distance = max(0,form_box.height - form_scroll.height)
+                    position_scroll = ((1.0 - form_scroll.scroll_y) * ancienne_distance)
                     container_joueurs_section.clear_widgets()
                     checkboxes_joueurs.clear()
                     
@@ -1121,7 +1403,38 @@ class EventManager:
                             joueurs_layout.add_widget(row)
     
                         container_joueurs_section.add_widget(joueurs_layout)
+                       def ouvrir_terrain(*_):
+                            def nom_cb(cb):
+                                return (cb.nom_joueur + " " + cb.prenom_joueur).strip()
+                            selection = [nom_cb(cb) for cb in checkboxes_joueurs if cb.active]
+                            def valider_terrain(formation, positions, noms, details):
+                                composition_etat["details"] = details
+                                # La sélection renvoyée contient titulaires et banc.
+                                retenus = set(noms)
+                                composition_etat["formation"] = formation
+                                composition_etat["positions"] = positions
+                                for cb in checkboxes_joueurs:
+                                    cb.active = nom_cb(cb) in retenus
+                                mettre_a_jour_compteur()
+                            ouvrir_composition(liste_joueurs, selection,
+                                composition_etat["formation"],
+                                composition_etat["positions"], valider_terrain, composition_etat["details"])
+
+                        btn_terrain = Button(text="Composition graphique - terrain",
+                            size_hint_y=None, height=dp(45), background_normal="",
+                            background_color=(0.15, 0.55, 0.30, 1))
+                        btn_terrain.bind(on_release=ouvrir_terrain)
+                        container_joueurs_section.add_widget(btn_terrain, index=len(container_joueurs_section.children))
                         mettre_a_jour_compteur()
+                        # Restaurer la position après la mise à jour des dimensions.
+                        def restaurer_position_scroll(dt):
+                            nouvelle_distance = max(0,form_box.height - form_scroll.height)
+                            if nouvelle_distance <= 0:
+                                form_scroll.scroll_y = 1
+                            else:
+                                distance = min(position_scroll, nouvelle_distance)
+                                form_scroll.scroll_y = 1 - (distance / nouvelle_distance)
+                        Clock.schedule_once(restaurer_position_scroll, 0)
     
                 chk_convocation.bind(active=actualiser_section_joueurs)
                 actualiser_section_joueurs(chk_convocation, chk_convocation.active)
@@ -1187,6 +1500,13 @@ class EventManager:
                             "sondage_trajet": chk_sondage_trajet.active,
                             "activer_convocation": chk_convocation.active,
                             "joueurs_convoques": joueurs_convoques,
+                            "formation_tactique": composition_etat["formation"],
+                            "details_composition": composition_etat["details"],
+                            "positions_tactiques": {
+                                k: v for k, v in composition_etat["positions"].items()
+                                if any((cb.nom_joueur + " " + cb.prenom_joueur).strip() == v
+                                       and cb.active for cb in checkboxes_joueurs)
+                            },
                             "dernier_commit": commit_message,
                             "timestamp_action": maintenant_str,
                             "est_modification": est_une_modification
