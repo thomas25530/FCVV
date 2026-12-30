@@ -340,32 +340,29 @@ def generer_pdf_convocation(match_info, tous_les_joueurs=None):
             formation = match_info.get("formation_tactique", "")
             positions = match_info.get("positions_tactiques") or {}
             details = match_info.get("details_composition") or {}
-    
-            # Ne rien afficher si aucune composition n'a été enregistrée.
             if not isinstance(positions, dict) or not positions:
                 return
-    
             positions = {
-                str(k): v for k, v in positions.items()
+                str(k): v
+                for k, v in positions.items()
                 if str(k).isdigit() and v
             }
-    
             if not positions:
                 return
-    
             try:
                 format_jeu = int(details.get("__format_jeu__", 11))
             except (ValueError, TypeError):
                 format_jeu = 11
-    
             formations = {
                 5: {
                     "2-2": (2, 2),
-                    "1-2-1 (Losange)": (1, 2, 1),
+                    "1-2-1": (1, 2, 1),
+                    "1-2-1": (1, 2, 1),
                     "2-1-1": (2, 1, 1),
                     "1-3": (1, 3),
                     "3-1": (3, 1),
                 },
+        
                 8: {
                     "3-3-1": (3, 3, 1),
                     "3-2-2": (3, 2, 2),
@@ -378,6 +375,7 @@ def generer_pdf_convocation(match_info, tous_les_joueurs=None):
                     "1-4-2": (1, 4, 2),
                     "1-3-3": (1, 3, 3),
                 },
+        
                 11: {
                     "4-4-2": (4, 4, 2),
                     "4-3-3": (4, 3, 3),
@@ -389,10 +387,8 @@ def generer_pdf_convocation(match_info, tous_les_joueurs=None):
                     "4-5-1": (4, 5, 1),
                 }
             }
-    
             if format_jeu not in (5, 8, 11):
                 format_jeu = 11
-    
             if formation == "Custom":
                 lignes = (
                     (1, 1, 2, 1) if format_jeu == 5 else
@@ -404,206 +400,321 @@ def generer_pdf_convocation(match_info, tous_les_joueurs=None):
                 if not formation_valide:
                     return
                 lignes = (1,) + formation_valide
-    
-            # Prévoir une page supplémentaire si nécessaire.
-            hauteur_section = 105
-            if pdf.get_y() + hauteur_section > pdf.h - 12:
+            # -----------------------------------------------------
+            # COULEURS IDENTIQUES A KIVY
+            # -----------------------------------------------------
+            VERT_TERRAIN = (107, 184, 117)
+            VERT_BANDE = (126, 194, 131)
+            BLEU_MAILLOT = (33, 89, 184)
+            ORANGE_GARDIEN = (255, 115, 13)
+            OR_CAPITAINE = (255, 184, 20)
+            BLANC = (255, 255, 255)
+            NOIR = (0, 0, 0)
+            # -----------------------------------------------------
+            # RESERVER LA PLACE NECESSAIRE
+            # -----------------------------------------------------
+            hauteur_terrain = 100
+            marge_section = 25
+            if pdf.get_y() + hauteur_terrain + marge_section > pdf.h - 12:
                 pdf.add_page()
-    
             section("Composition de l'équipe")
-    
             pdf.set_font("DejaVu", "", 10)
             pdf.set_text_color(40, 40, 40)
-            pdf.cell(
-                0, 7,
-                f"Formation : {formation}  |  Football à {format_jeu}",
-                ln=1
-            )
-    
-            # Dimensions du terrain dans la page PDF.
+            pdf.cell(0, 7,f"Formation : {formation}  |  Football à {format_jeu}", ln=1)
+            # -----------------------------------------------------
+            # DIMENSIONS DU TERRAIN
+            # -----------------------------------------------------
             x = pdf.l_margin + 3
             y = pdf.get_y() + 2
             largeur = pdf.w - pdf.l_margin - pdf.r_margin - 6
-            hauteur = 78
-    
-            # Terrain vert.
-            pdf.set_fill_color(35, 112, 62)
-            pdf.set_draw_color(255, 255, 255)
-            pdf.rect(x, y, largeur, hauteur, style="DF")
-    
-            # Lignes du terrain.
-            pdf.set_line_width(0.35)
-            pdf.line(
-                x, y + hauteur / 2,
-                x + largeur, y + hauteur / 2
-            )
-    
-            # Cercle central.
-            diametre = min(largeur * 0.20, hauteur * 0.25)
-            pdf.ellipse(
-                x + largeur / 2 - diametre / 2,
-                y + hauteur / 2 - diametre / 2,
-                diametre, diametre
-            )
-    
-            # Surfaces de réparation.
-            surface_largeur = largeur * 0.22
-            surface_hauteur = hauteur * 0.16
-    
-            pdf.rect(
-                x + (largeur - surface_largeur) / 2,
-                y,
-                surface_largeur,
-                surface_hauteur
-            )
-            pdf.rect(
-                x + (largeur - surface_largeur) / 2,
-                y + hauteur - surface_hauteur,
-                surface_largeur,
-                surface_hauteur
-            )
-    
-            # Positions personnalisées enregistrées.
+            hauteur = hauteur_terrain
+            # Fond vert clair
+            pdf.set_fill_color(*VERT_TERRAIN)
+            pdf.rect(x, y, largeur, hauteur, style="F")
+            # -----------------------------------------------------
+            # BANDES DE PELOUSE
+            # -----------------------------------------------------
+            nb_bandes = 6
+            hauteur_bande = hauteur / nb_bandes
+            pdf.set_fill_color(*VERT_BANDE)
+            for i in range(nb_bandes):
+                if i % 2 == 0:
+                    pdf.rect(x,y + i * hauteur_bande, largeur, hauteur_bande,style="F")
+            # -----------------------------------------------------
+            # TRACE DU TERRAIN
+            # -----------------------------------------------------
+            marge = min(largeur, hauteur) * .035
+            tx = x + marge
+            ty = y + marge
+            tw = largeur - 2 * marge
+            th = hauteur - 2 * marge
+            centre_x = tx + tw / 2
+            centre_y = ty + th / 2
+            pdf.set_draw_color(*BLANC)
+            pdf.set_line_width(.35)
+            # Contour
+            pdf.rect(tx, ty, tw, th)
+            # Ligne médiane
+            pdf.line(tx, centre_y, tx + tw, centre_y)
+            # Cercle central
+            rayon = min(tw, th) * .13
+            pdf.ellipse(centre_x - rayon,centre_y - rayon,rayon * 2,rayon * 2)
+            # Point central
+            pdf.set_fill_color(*BLANC)
+            rayon_point = .65
+            pdf.ellipse(centre_x - rayon_point,centre_y - rayon_point,rayon_point * 2, rayon_point * 2,style="F")
+            # -----------------------------------------------------
+            # SURFACES DE REPARATION
+            # -----------------------------------------------------
+            surface_largeur = tw * .56
+            surface_hauteur = th * .17
+            petite_largeur = tw * .26
+            petite_hauteur = th * .065
+            for haut in (True, False):
+                sy = (
+                    ty if haut
+                    else ty + th - surface_hauteur
+                )
+                pdf.rect(centre_x - surface_largeur / 2,sy,surface_largeur,surface_hauteur)
+                sy_petite = (
+                    ty if haut
+                    else ty + th - petite_hauteur
+                )
+                pdf.rect(centre_x - petite_largeur / 2,sy_petite,petite_largeur,petite_hauteur)
+                # Point de penalty
+                py = (
+                    ty + th * .115 if haut
+                    else ty + th * .885
+                )
+                pdf.set_fill_color(*BLANC)
+                pdf.ellipse(centre_x - rayon_point,py - rayon_point,rayon_point * 2,rayon_point * 2,style="F")
+            # -----------------------------------------------------
+            # POSITIONS PERSONNALISEES
+            # -----------------------------------------------------
             custom_positions = details.get("__custom_positions__", {})
             if not isinstance(custom_positions, dict):
                 custom_positions = {}
-    
-            # Dessin d'un maillot simplifié.
-            def dessiner_maillot(cx, cy, numero, nom, info):
-                largeur_maillot = 8
-                hauteur_maillot = 9
-    
+            # -----------------------------------------------------
+            # POLYGONE REMPLI POUR LA SILHOUETTE DU MAILLOT
+            # Compatible FPDF / PyFPDF / fpdf2
+            # -----------------------------------------------------
+            def polygone_rempli(points):
+                k = pdf.k
+                page_h = pdf.h
+                commandes = []
+                for i, (px, py) in enumerate(points):
+                    operation = "m" if i == 0 else "l"
+                    commandes.append(
+                        f"{px * k:.3f} "
+                        f"{(page_h - py) * k:.3f} "
+                        f"{operation}"
+                    )
+                commandes.append("h f")
+                pdf._out(" ".join(commandes))
+            # -----------------------------------------------------
+            # DESSIN D'UN MAILLOT
+            # -----------------------------------------------------
+            def dessiner_maillot(cx, cy, numero, nom, info, gardien=False):
+                largeur_maillot = 10
+                hauteur_maillot = 11
                 mx = cx - largeur_maillot / 2
                 my = cy - hauteur_maillot / 2
-    
-                # Manches.
-                # Couleur spéciale pour le capitaine.
                 est_capitaine = bool(info.get("capitaine", False))
-                
-                if est_capitaine:
-                    pdf.set_fill_color(255, 190, 35)
+                # Couleur du maillot
+                if gardien:
+                    couleur = ORANGE_GARDIEN
+                elif est_capitaine:
+                    couleur = OR_CAPITAINE
                 else:
-                    pdf.set_fill_color(20, 65, 145)
-                pdf.rect(mx - 2, my + 1, 3, 3, style="F")
-                pdf.rect(mx + largeur_maillot - 1, my + 1, 3, 3, style="F")
-    
-                # Corps du maillot.
-                pdf.rect(
-                    mx, my,
-                    largeur_maillot, hauteur_maillot,
-                    style="F"
-                )
-    
-                # Numéro.
-                pdf.set_font("DejaVu-Bold", "", 7)
-                pdf.set_text_color(255, 255, 255)
-                numero_txt = str(numero) if numero else "-"
-                pdf.set_xy(mx, my + 2.5)
-                pdf.cell(largeur_maillot, 4, numero_txt, align="C")
-    
-                # Marqueur du capitaine.
+                    couleur = BLEU_MAILLOT
+                # Silhouette identique au maillot Kivy
+                silhouette = [
+                    (.32, .04),
+                    (.15, .12),
+                    (.02, .37),
+                    (.20, .48),
+                    (.27, .35),
+                    (.27, .75),
+                    (.73, .75),
+                    (.73, .35),
+                    (.80, .48),
+                    (.98, .37),
+                    (.85, .12),
+                    (.68, .04),
+                    (.59, .13),
+                    (.41, .13),
+                ]
+                points = [
+                    (
+                        mx + a * largeur_maillot,
+                        my + b * hauteur_maillot
+                    )
+                    for a, b in silhouette
+                ]
+                # Remplissage du maillot
+                pdf.set_fill_color(*couleur)
+                polygone_rempli(points)
+                # Contour blanc
+                pdf.set_draw_color(*BLANC)
+                pdf.set_line_width(.22)
+                for i in range(len(points)):
+                    x1, y1 = points[i]
+                    x2, y2 = points[(i + 1) % len(points)]
+                    pdf.line(x1, y1, x2, y2)
+                # -------------------------------------------------
+                # NUMERO DU JOUEUR
+                # -------------------------------------------------
+                pdf.set_font("DejaVu-Bold", "", 8)
+                pdf.set_text_color(*BLANC)
+                numero_txt = str(numero) if numero else ""
+                if numero_txt:
+                    pdf.set_xy(mx + largeur_maillot * .25,my + hauteur_maillot * .28)
+                    pdf.cell( largeur_maillot * .50, 3.5,numero_txt,align="C")
+                # -------------------------------------------------
+                # BADGE CAPITAINE
+                # -------------------------------------------------
                 if est_capitaine:
-                    pdf.set_font("DejaVu-Bold", "", 7)
-                    pdf.set_text_color(90, 55, 0)
-                    pdf.set_xy(mx + largeur_maillot - 1, my - 2)
-                    pdf.cell(5, 3, "C", align="C")
-                
-                # Nom du joueur.
-                pdf.set_font("DejaVu-Bold", "", 5.5)
-                pdf.set_text_color(255, 255, 255)
-                nom_affiche = str(nom).strip()
-                if len(nom_affiche) > 20:
-                    nom_affiche = nom_affiche[:19] + "…"
-    
-                pdf.set_xy(cx - 16, my + hauteur_maillot + 1)
-                pdf.cell(32, 3, nom_affiche, align="C")
-    
-                # Indicateurs sous forme de petits symboles.
-                icones = []
+                    badge_x = mx + largeur_maillot * .72
+                    badge_y = my + hauteur_maillot * .10
+                    pdf.set_fill_color(255, 220, 60)
+                    pdf.ellipse(badge_x,badge_y,2.5,2.5,style="F")
+                    pdf.set_font("DejaVu-Bold", "", 5)
+                    pdf.set_text_color(60, 40, 0)
+                    pdf.set_xy(badge_x, badge_y)
+                    pdf.cell(2.5, 2.5, "C", align="C")
+                # -------------------------------------------------
+                # NOM ET PRENOM
+                # -------------------------------------------------
+                morceaux = str(nom).strip().split()
+                if len(morceaux) >= 2:
+                    initiale = morceaux[0][0].upper() + "."
+                    prenom = morceaux[-1]
+                else:
+                    initiale = ""
+                    prenom = str(nom).strip()
+                pdf.set_font("DejaVu-Bold", "", 8)
+                pdf.set_text_color(*NOIR)
+                # Position du texte sous le maillot
+                texte_y = my + hauteur_maillot * .80 + .8
+                largeur_label = 30
+                hauteur_ligne = 3.4
+                # Eviter de sortir du terrain horizontalement
+                label_x = max(
+                    x + 1,
+                    min(
+                        cx - largeur_label / 2,
+                        x + largeur - largeur_label - 1
+                    )
+                )
+                # Gardien : initiale et prénom sur une ligne
+                if gardien:
+                    texte = (
+                        f"{initiale} {prenom}"
+                        if initiale else prenom
+                    )
+                    # Réduire légèrement la police si nécessaire
+                    taille = 8
+                    while pdf.get_string_width(texte) > largeur_label - 1:
+                        taille -= .5
+                        pdf.set_font("DejaVu-Bold", "", taille)
+                        if taille <= 5:
+                            break       
+                    texte_y = min(texte_y, y + hauteur - hauteur_ligne - 1 )
+                    pdf.set_xy(label_x, texte_y)
+                    pdf.cell(largeur_label,hauteur_ligne, texte,align="C" )
+                # Joueurs de champ : deux lignes
+                else:
+                    texte_y = min(texte_y,y + hauteur - 2 * hauteur_ligne - 1)
+                    pdf.set_xy(label_x, texte_y)
+                    pdf.cell(largeur_label, hauteur_ligne,initiale, align="C")
+                    pdf.set_xy(label_x,texte_y + hauteur_ligne)
+                    pdf.cell(largeur_label,hauteur_ligne,prenom,align="C")
+                # -------------------------------------------------
+                # CARTONS
+                # -------------------------------------------------
                 carton = str(info.get("carton", "")).lower()
-    
-                if carton == "jaune":
-                    icones.append(("J", (255, 210, 0)))
-                elif carton == "rouge":
-                    icones.append(("R", (220, 30, 30)))
-                elif carton == "double":
-                    icones.append(("2J", (245, 160, 0)))
-    
-                if info.get("blesse"):
-                    icones.append(("B", (220, 30, 30)))
-    
+                if carton in ("jaune", "rouge", "double"):
+                    if carton == "jaune":
+                        couleur_carte = (255, 210, 0)
+                    else:
+                        couleur_carte = (230, 35, 35)
+                    carte_x = mx + largeur_maillot * .83
+                    carte_y = my + hauteur_maillot * .04
+                    pdf.set_fill_color(*couleur_carte)
+                    pdf.rect( carte_x,carte_y,1.7,2.3,style="F")
+                    if carton == "double":
+                        pdf.set_fill_color(255, 210, 0)
+                        pdf.rect(carte_x,carte_y,.85,2.3,style="F" )
+                # -------------------------------------------------
+                # BLESSURE
+                # -------------------------------------------------
+                if info.get("blesse", False):
+                    bx = mx + largeur_maillot * .13
+                    by = my + hauteur_maillot * .17
+                    pdf.set_fill_color(220, 25, 25)
+                    pdf.ellipse( bx - 1.2, by - 1.2,2.4, 2.4,style="F")
+                    pdf.set_draw_color(*BLANC)
+                    pdf.set_line_width(.35)
+                    pdf.line(bx - .6, by, bx + .6, by)
+                    pdf.line(bx, by - .6, bx, by + .6)
+                # -------------------------------------------------
+                # BUTS
+                # -------------------------------------------------
                 try:
                     buts = max(0, int(info.get("buts", 0) or 0))
                 except (ValueError, TypeError):
                     buts = 0
-    
                 if buts:
-                    icones.append((f"G{buts}", (255, 255, 255)))
-    
-                # Affichage des indicateurs sous le nom.
-                depart_x = cx - (len(icones) * 5) / 2
-                for index, (symbole, couleur) in enumerate(icones):
-                    ix = depart_x + index * 5
-                    pdf.set_fill_color(*couleur)
-                    pdf.set_draw_color(40, 40, 40)
-                    pdf.rect(ix, my + hauteur_maillot + 4, 4, 3, style="DF")
-                    pdf.set_font("DejaVu-Bold", "", 4)
-                    pdf.set_text_color(0, 0, 0)
-                    pdf.set_xy(ix, my + hauteur_maillot + 4)
-                    pdf.cell(4, 3, symbole, align="C")
-    
-            # Placement des titulaires.
+                    bx = mx + largeur_maillot * .82
+                    by = my + hauteur_maillot * .68
+                    pdf.set_fill_color(*BLANC)
+                    pdf.set_draw_color(*NOIR)
+                    pdf.set_line_width(.15)
+                    pdf.ellipse(bx,by,2.8,2.8,style="DF")
+                    pdf.set_font("DejaVu-Bold", "", 5)
+                    pdf.set_text_color(*NOIR)
+                    pdf.set_xy(bx, by)
+                    pdf.cell(2.8,2.8,str(buts),align="C")
+            # -----------------------------------------------------
+            # PLACEMENT DES TITULAIRES
+            # -----------------------------------------------------
             index = 0
-    
             for rang, nombre in enumerate(lignes):
                 for colonne in range(nombre):
                     cle = str(index)
                     nom = positions.get(cle)
-    
                     if not nom:
                         index += 1
                         continue
-    
                     info = details.get(nom, {})
                     if not isinstance(info, dict):
                         info = {}
-    
+                    # Position standard
+                    nx = (colonne + 1) / (nombre + 1)
+                    ny = (.10 + .80 * rang / max(1, len(lignes) - 1))
+                    # Position personnalisée
                     if formation == "Custom":
                         position = custom_positions.get(cle)
-    
-                        if isinstance(position, (list, tuple)) and len(position) == 2:
+                        if (isinstance(position, (list, tuple)) and len(position) == 2):
                             try:
                                 nx = min(1, max(0, float(position[0])))
                                 ny = min(1, max(0, float(position[1])))
                             except (ValueError, TypeError):
-                                nx = (colonne + 1) / (nombre + 1)
-                                ny = .10 + .80 * rang / max(1, len(lignes) - 1)
-                        else:
-                            nx = (colonne + 1) / (nombre + 1)
-                            ny = .10 + .80 * rang / max(1, len(lignes) - 1)
-                    else:
-                        nx = (colonne + 1) / (nombre + 1)
-                        ny = .10 + .80 * rang / max(1, len(lignes) - 1)
-    
-                    # Kivy utilise une origine en bas à gauche.
-                    # Le PDF utilise une origine en haut à gauche.
+                                pass
+                    # Conversion coordonnées Kivy vers PDF
                     cx = x + nx * largeur
                     cy = y + (1 - ny) * hauteur
-    
-                    dessiner_maillot(
-                        cx,
-                        cy,
-                        info.get("numero", ""),
-                        nom,
-                        info
-                    )
-    
+                    # Gardien = premier poste
+                    gardien = index == 0
+                    dessiner_maillot(cx,cy,info.get("numero", ""),nom,info,gardien=gardien)
                     index += 1
-    
-            # Repositionner le curseur après le terrain.
+            # -----------------------------------------------------
+            # REPOSITIONNEMENT APRES LE TERRAIN
+            # -----------------------------------------------------
             pdf.set_y(y + hauteur + 5)
             pdf.set_text_color(40, 40, 40)
-    
+            pdf.set_draw_color(0, 0, 0)
+            pdf.set_line_width(.2)
         ajouter_composition_pdf()
         # ========================================================
         # JOUEURS
