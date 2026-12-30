@@ -143,11 +143,11 @@ class Terrain(FloatLayout):
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
         with self.canvas.before:
-            Color(.12, .43, .23, 1)
+            Color(.42, .72, .46, 1)
             self.bg = Rectangle(pos=self.pos, size=self.size)
 
             # Légère alternance de bandes de pelouse pour plus de relief
-            self.bandes_couleur = Color(.14, .47, .25, .45)
+            self.bandes_couleur = Color(.55, .80, .55, .55)
             self.bandes = [Rectangle(pos=(0, 0), size=(0, 0)) for _ in range(6)]
 
             # Lignes blanches bien visibles
@@ -266,11 +266,20 @@ class Maillot(ButtonBehavior, FloatLayout):
             self.croix_h = Line(points=[0,0,1,1], width=1)
             self.croix_v = Line(points=[0,0,1,1], width=1)
         self.num = Label(text=str(numero) if numero else ('+' if not nom else ''), bold=True, color=(1,1,1,1), size_hint=(None,None))
-        # Affichage du nom et du prénom sur deux lignes.
+        # Affichage de l'initiale et du prénom
         if nom:
             morceaux = nom.strip().split()
+        
             if len(morceaux) >= 2:
-                texte_nom = " ".join(morceaux[:-1]) + "\n" + morceaux[-1]
+                initiale = morceaux[0][0].upper() + "."
+                prenom = morceaux[-1]
+        
+                if poste == 'GB':
+                    # Gardien : une seule ligne
+                    texte_nom = f"{initiale} {prenom}"
+                else:
+                    # Joueurs de champ : deux lignes
+                    texte_nom = f"{initiale}\n{prenom}"
             else:
                 texte_nom = nom
         else:
@@ -287,13 +296,31 @@ class Maillot(ButtonBehavior, FloatLayout):
         )
         self.icones = Label(text='', color=(1,1,1,1), size_hint=(None,None), bold=True)
         chemin = resource_find('assets/icons/ball_compo.png') or str(Path(__file__).resolve().parent / 'assets' / 'icons' / 'ball_compo.png')
-        self.ballon = Image(source=chemin, size_hint=(None,None), allow_stretch=True, keep_ratio=True)
+        # Jusqu'à 3 ballons pour les buts marqués
+        self.ballons = [
+            Image(
+                source=chemin,
+                size_hint=(None, None),
+                allow_stretch=True,
+                keep_ratio=True,
+                opacity=0
+            )
+            for _ in range(3)
+        ]
         self.double_jaune = Label(text='2', color=(.1,.1,.1,1), size_hint=(None,None), bold=True)
-        self.nb_buts = Label(text='', color=(1,1,1,1), size_hint=(None,None), bold=True)
+        self.nb_buts = Label(
+            text='',
+            color=(0, 0, 0, 1),
+            size_hint=(None, None),
+            bold=True,
+            halign='center',
+            valign='middle'
+        )
         self.capitaine_label = Label(text='C',bold=True,color=(.15, .10, 0, 1),size_hint=(None, None),halign='center',valign='middle')
         for w in (
             self.num, self.nom_label, self.icones,
-            self.ballon, self.nb_buts, self.double_jaune,
+            *self.ballons,
+            self.nb_buts, self.double_jaune,
             self.capitaine_label
         ):
             self.add_widget(w)
@@ -402,13 +429,27 @@ class Maillot(ButtonBehavior, FloatLayout):
         self.num.size = (.46 * w, .40 * h)
         self.num.font_size = max(dp(8), h * .27)
 
-        # Nom et prénom sous le maillot (on garde un peu plus de largeur pour le texte).
-        self.nom_label.pos = (bx - .25 * bw, y - .16 * h)
-        self.nom_label.size = (1.50 * bw, .36 * h)
+        # Initiale du nom et prénom sous le maillot
+        if self.poste == 'GB':
+            # Gardien : une seule ligne, remontée légèrement
+            self.nom_label.pos = (
+                bx - .50 * bw,
+                y - .12 * h
+            )
+            self.nom_label.size = (2.00 * bw, .25 * h)
+        
+        else:
+            # Joueurs de champ : deux lignes
+            self.nom_label.pos = (
+                bx - .35 * bw,
+                y - .25 * h - dp(8)
+            )
+            self.nom_label.size = (1.70 * bw, .50 * h)
+        
         self.nom_label.text_size = self.nom_label.size
         self.nom_label.halign = 'center'
         self.nom_label.valign = 'middle'
-        self.nom_label.font_size = max(dp(7), min(dp(9.5), h * .12))
+        self.nom_label.font_size = max(dp(12), min(dp(15), h * .20))
         self.nom_label.bold = True
 
         # Carton (haut droite)
@@ -439,21 +480,90 @@ class Maillot(ButtonBehavior, FloatLayout):
         longueur = r * .52
         self.croix_h.points = [cx - longueur, cy, cx + longueur, cy]
         self.croix_v.points = [cx, cy - longueur, cx, cy + longueur]
-        self.croix_h.width = dp(1.1)
-        self.croix_v.width = dp(1.1)
+        self.croix_h.width = dp(1.05)
+        self.croix_v.width = dp(1.05)
 
-        # Buts (bas droite)
+        # Buts marqués (bas droite)
         try:
             buts = max(0, int(self.buts or 0))
         except (ValueError, TypeError):
             buts = 0
-        self.ballon.opacity = 1 if buts else 0
-        self.nb_buts.text = str(buts) if buts else ''
-        self.ballon.pos = (x + .70 * w, y + .25 * h)
-        self.ballon.size = (.19 * w, .22 * h)
-        self.nb_buts.pos = (x + .87 * w, y + .24 * h)
-        self.nb_buts.size = (.17 * w, .24 * h)
-        self.nb_buts.font_size = max(dp(7.5), min(dp(11), h * .14))
+
+        # Masquer tous les ballons par défaut
+        for ballon in self.ballons:
+            ballon.opacity = 0
+            ballon.size = (0, 0)
+
+        self.nb_buts.text = ''
+        self.nb_buts.opacity = 0
+
+        if buts > 0:
+
+            # Ballons légèrement plus gros
+            taille = min(.20 * w, .22 * h)
+            espace = taille * .05
+
+            if buts <= 3:
+
+                # Afficher autant de ballons que de buts
+                nombre = buts
+
+                largeur = (
+                    nombre * taille
+                    + (nombre - 1) * espace
+                )
+
+                # Alignement à droite du maillot
+                depart_x = x + .96 * w - largeur
+                position_y = y + .27 * h
+
+                for i in range(nombre):
+                    ballon = self.ballons[i]
+
+                    ballon.pos = (
+                        depart_x + i * (taille + espace),
+                        position_y
+                    )
+
+                    ballon.size = (taille, taille)
+                    ballon.opacity = 1
+
+            else:
+
+                # Plus de 3 buts : un seul ballon + le nombre
+                ballon = self.ballons[0]
+
+                ballon.pos = (
+                    x + .60 * w,
+                    y + .27 * h
+                )
+
+                ballon.size = (taille, taille)
+                ballon.opacity = 1
+
+                # Nombre de buts en noir
+                self.nb_buts.text = str(buts)
+                self.nb_buts.color = (0, 0, 0, 1)
+                self.nb_buts.opacity = 1
+
+                self.nb_buts.pos = (
+                    x + .60 * w + taille,
+                    y + .25 * h
+                )
+
+                self.nb_buts.size = (
+                    .20 * w,
+                    .22 * h
+                )
+
+                self.nb_buts.text_size = self.nb_buts.size
+                self.nb_buts.halign = 'center'
+                self.nb_buts.valign = 'middle'
+
+                self.nb_buts.font_size = max(
+                    dp(9),
+                    min(dp(13), h * .16)
+                )
 
 def ouvrir_composition(joueurs, selection, formation, positions, on_valider, details=None):
     """Ouvre la composition graphique."""
