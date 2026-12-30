@@ -922,7 +922,7 @@ class MyApp(App):
         # Configuration des paramètres utilisateur
         config.setdefaults('User', {
             'dark_mode': '0',
-            'font_size_factor': '24',
+            'font_size_factor': '22',
             'langue': 'Francais',
             'refresh_interval': '5',
             'news_period': '15',
