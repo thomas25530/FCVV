@@ -15,8 +15,10 @@ from kivy.uix.behaviors import ButtonBehavior
 from kivy.metrics import dp
 from kivy.clock import Clock
 from kivy.core.window import Window
+from kivy.graphics import Rotate, PushMatrix, PopMatrix
 
 import math
+from math import atan2, degrees
 
 # Style commun à la fenêtre d’édition de l’événement.
 VERT = (.15, .65, .35, 1)
@@ -68,22 +70,10 @@ class BoutonStyle(Button):
         super().__init__(**kwargs)
         fond_arrondi(self, couleur, 9)
 
-def popup_style(titre, contenu, size_hint, auto_dismiss=True,
-                padding_popup=15, spacing_popup=10, auto_height=False):
-
-    cadre = BoxLayout(
-        orientation='vertical',
-        padding=dp(padding_popup),
-        spacing=dp(spacing_popup)
-    )
+def popup_style(titre, contenu, size_hint, auto_dismiss=True,padding_popup=15, spacing_popup=10, auto_height=False):
+    cadre = BoxLayout(orientation='vertical',padding=dp(padding_popup),spacing=dp(spacing_popup))
     fond_arrondi(cadre, (1, 1, 1, 1))
-
-    entete = BoxLayout(
-        size_hint_y=None,
-        height=dp(60),
-        spacing=dp(2)
-    )
-
+    entete = BoxLayout(size_hint_y=None,height=dp(60),spacing=dp(2))
     label = Label(
         text='[b]' + titre + '[/b]',
         markup=True,
@@ -93,11 +83,9 @@ def popup_style(titre, contenu, size_hint, auto_dismiss=True,
         valign='middle'
     )
     label.bind(size=lambda obj, val: setattr(obj, 'text_size', val))
-
     entete.add_widget(label)
     cadre.add_widget(entete)
     cadre.add_widget(contenu)
-
     popup_kwargs = dict(
         title='',
         title_size=0,
@@ -139,17 +127,14 @@ FORMATIONS_5 = {
 }
 
 class Terrain(FloatLayout):
-
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
         with self.canvas.before:
             Color(.42, .72, .46, 1)
             self.bg = Rectangle(pos=self.pos, size=self.size)
-
             # Légère alternance de bandes de pelouse pour plus de relief
             self.bandes_couleur = Color(.55, .80, .55, .55)
             self.bandes = [Rectangle(pos=(0, 0), size=(0, 0)) for _ in range(6)]
-
             # Lignes blanches bien visibles
             Color(1, 1, 1, .95)
             w_ligne = dp(1.6)
@@ -157,19 +142,16 @@ class Terrain(FloatLayout):
             self.ligne_mediane = Line(points=[0, 0, 1, 1], width=w_ligne)
             self.rond_central = Line(circle=(0, 0, 1), width=w_ligne)
             self.point_central = Ellipse(pos=(0, 0), size=(0, 0))
-
             # Surface de réparation basse (gardien)
             self.surf_bas = Line(rectangle=(0, 0, 1, 1), width=w_ligne)
             self.six_m_bas = Line(rectangle=(0, 0, 1, 1), width=w_ligne)
             self.point_pen_bas = Ellipse(pos=(0, 0), size=(0, 0))
             self.arc_bas = Line(circle=(0, 0, 1, 0, 360), width=w_ligne)
-
             # Surface de réparation haute (adversaire)
             self.surf_haut = Line(rectangle=(0, 0, 1, 1), width=w_ligne)
             self.six_m_haut = Line(rectangle=(0, 0, 1, 1), width=w_ligne)
             self.point_pen_haut = Ellipse(pos=(0, 0), size=(0, 0))
             self.arc_haut = Line(circle=(0, 0, 1, 0, 360), width=w_ligne)
-
         self.bind(pos=self.draw, size=self.draw)
         self.draw()
 
@@ -178,43 +160,35 @@ class Terrain(FloatLayout):
         w, h = self.size
         self.bg.pos = self.pos
         self.bg.size = self.size
-
         m = min(w, h) * .035
         a, b, c, d = x + m, y + m, w - 2 * m, h - 2 * m
         if c <= 0 or d <= 0:
             return
-
         # Bandes horizontales de tonte
         h_bande = d / len(self.bandes)
         for idx, rect in enumerate(self.bandes):
             rect.pos = (a, b + idx * h_bande)
             rect.size = (c, h_bande if idx % 2 == 0 else 0)
-
         cx = a + c / 2
         cy = b + d / 2
         rayon_central = min(c, d) * .13
         r_point = max(dp(2.5), min(c, d) * .012)
-
         self.contour.rectangle = (a, b, c, d)
         self.ligne_mediane.points = [a, cy, a + c, cy]
         self.rond_central.circle = (cx, cy, rayon_central)
         self.point_central.pos = (cx - r_point, cy - r_point)
         self.point_central.size = (2 * r_point, 2 * r_point)
-
         # Grande surface & petite surface (bas)
         surf_w = c * .56
         surf_h = d * .17
         surf_x = cx - surf_w / 2
         self.surf_bas.rectangle = (surf_x, b, surf_w, surf_h)
-
         six_w = c * .26
         six_h = d * .065
         self.six_m_bas.rectangle = (cx - six_w / 2, b, six_w, six_h)
-
         pen_y_bas = b + d * .115
         self.point_pen_bas.pos = (cx - r_point, pen_y_bas - r_point)
         self.point_pen_bas.size = (2 * r_point, 2 * r_point)
-
         # Arc du bas : orienté vers le haut (autour de 0° dans Kivy)
         r_arc = min(c * .16, d * .11)
         dy_bas = (b + surf_h) - pen_y_bas
@@ -223,15 +197,12 @@ class Terrain(FloatLayout):
             self.arc_bas.circle = (cx, pen_y_bas, r_arc, 360 - alpha, 360 + alpha)
         else:
             self.arc_bas.circle = (cx, pen_y_bas, 0, 0, 0)
-
         # Grande surface & petite surface (haut)
         self.surf_haut.rectangle = (surf_x, b + d - surf_h, surf_w, surf_h)
         self.six_m_haut.rectangle = (cx - six_w / 2, b + d - six_h, six_w, six_h)
-
         pen_y_haut = b + d - d * .115
         self.point_pen_haut.pos = (cx - r_point, pen_y_haut - r_point)
         self.point_pen_haut.size = (2 * r_point, 2 * r_point)
-
         # Arc du haut : orienté vers le bas (autour de 180° dans Kivy)
         dy_haut = pen_y_haut - (b + d - surf_h)
         if 0 < dy_haut < r_arc:
@@ -269,11 +240,9 @@ class Maillot(ButtonBehavior, FloatLayout):
         # Affichage de l'initiale et du prénom
         if nom:
             morceaux = nom.strip().split()
-        
             if len(morceaux) >= 2:
                 initiale = morceaux[0][0].upper() + "."
                 prenom = morceaux[-1]
-        
                 if poste == 'GB':
                     # Gardien : une seule ligne
                     texte_nom = f"{initiale} {prenom}"
@@ -284,7 +253,6 @@ class Maillot(ButtonBehavior, FloatLayout):
                 texte_nom = nom
         else:
             texte_nom = poste
-        
         self.nom_label = Label(
             text=texte_nom,
             color=(0, 0, 0, 1),
@@ -317,6 +285,27 @@ class Maillot(ButtonBehavior, FloatLayout):
             valign='middle'
         )
         self.capitaine_label = Label(text='C',bold=True,color=(.15, .10, 0, 1),size_hint=(None, None),halign='center',valign='middle')
+        # Brassard doré du capitaine
+        with self.canvas.before:
+            self.brassard_push = PushMatrix()
+            self.brassard_rot = Rotate(angle=0,origin=(0, 0))
+            # Contour sombre du brassard
+            self.brassard_contour_couleur = Color(.45, .27, .02, 0)
+            self.brassard_contour = RoundedRectangle(pos=(0, 0),size=(0, 0),radius=[dp(1)])
+            # Tissu doré
+            self.brassard_couleur = Color(1, .78, .08, 0)
+            self.brassard_rect = RoundedRectangle( pos=(0, 0),size=(0, 0),radius=[dp(1)] )
+            # Fine bande lumineuse
+            self.brassard_reflet_couleur = Color(1, .94, .55, 0)
+            self.brassard_reflet = Rectangle(pos=(0, 0),size=(0, 0))
+            self.brassard_pop = PopMatrix()
+        # Rotation du C avec le brassard
+        with self.capitaine_label.canvas.before:
+            self.c_push = PushMatrix()
+            self.c_rot = Rotate(angle=0, origin=(0, 0))
+        
+        with self.capitaine_label.canvas.after:
+            self.c_pop = PopMatrix()
         for w in (
             self.num, self.nom_label, self.icones,
             *self.ballons,
@@ -379,79 +368,123 @@ class Maillot(ButtonBehavior, FloatLayout):
     def dessiner(self, *_):
         bx, by = self.pos
         bw, bh = self.size
-
         # Boîte réduite et centrée dans la zone cliquable du widget.
         s = max(0.5, min(1.0, self.echelle))
         w = bw * s
         h = bh * s
         x = bx + (bw - w) / 2
         y = by + (bh - h) / 2
-
-        # Couleur du maillot selon le poste et le statut.
+        # Couleur du maillot selon le poste
         if self.poste == 'GB':
-            # Gardien toujours orange, même s'il est capitaine
             self.encre.rgba = (1, .45, .05, 1)
-        
-        elif self.capitaine:
-            # Capitaine de champ : doré
-            self.encre.rgba = (1, .72, .08, 1)
-        
         elif self.nom:
-            # Joueur de champ : bleu
             self.encre.rgba = (.13, .35, .72, 1)
-        
         else:
-            # Poste libre
             self.encre.rgba = (.36, .48, .39, 1)
-        
         self.capitaine_label.opacity = 1 if self.capitaine else 0
-        self.capitaine_label.pos = (x + .35 * w, y + .70 * h)
-        self.capitaine_label.size = (.30 * w, .25 * h)
-        self.capitaine_label.font_size = max(dp(13), h * .26)
-
-        # Silhouette du maillot, avec manches et col.
+        # Brassard de capitaine intégré à la manche
+        if self.capitaine:
+            # Dimensions du brassard
+            bw_arm = .19 * w
+            bh_arm = .075 * h
+            # Position sur la manche gauche
+            cx_arm = x + .135 * w
+            cy_arm = y + .685 * h
+            bx_arm = cx_arm - bw_arm / 2
+            by_arm = cy_arm - bh_arm / 2
+            # Inclinaison parallèle au bas de la manche
+            angle = degrees(atan2(-.11 * h, .18 * w))
+            # Rotation du brassard
+            self.brassard_rot.origin = (cx_arm, cy_arm)
+            self.brassard_rot.angle = angle
+            # Contour du brassard
+            marge = min(.008 * w, .008 * h)
+            self.brassard_contour_couleur.rgba = ( .45, .27, .02, 1)
+            self.brassard_contour.pos = ( bx_arm - marge, by_arm - marge)
+            self.brassard_contour.size = (bw_arm + 2 * marge,bh_arm + 2 * marge)
+            # Tissu doré
+            self.brassard_couleur.rgba = ( 1, .78, .08, 1)
+            self.brassard_rect.pos = (bx_arm, by_arm)
+            self.brassard_rect.size = (bw_arm, bh_arm)
+            # Reflet sur le haut du brassard
+            self.brassard_reflet_couleur.rgba = ( 1, .94, .55, 1)
+            self.brassard_reflet.pos = (bx_arm + .01 * w,by_arm + bh_arm * .78)
+            self.brassard_reflet.size = ( bw_arm - .02 * w, bh_arm * .12 )
+            # Lettre C centrée et inclinée
+            self.capitaine_label.text = 'C'
+            self.capitaine_label.color = (.15, .09, 0, 1)
+            self.capitaine_label.opacity = 1
+            self.capitaine_label.pos = (bx_arm, by_arm)
+            self.capitaine_label.size = (bw_arm, bh_arm)
+            self.capitaine_label.text_size = (bw_arm, bh_arm)
+            self.capitaine_label.font_size = bh_arm * 1.5
+            self.c_rot.origin = (cx_arm, cy_arm)
+            self.c_rot.angle = angle
+        else:
+            # Masquer complètement le brassard
+            self.brassard_contour_couleur.rgba = ( .45, .27, .02, 0 )
+            self.brassard_couleur.rgba = (1, .78, .08, 0)
+            self.brassard_reflet_couleur.rgba = (1, .94, .55, 0 )
+            self.brassard_contour.size = (0, 0)
+            self.brassard_rect.size = (0, 0)
+            self.brassard_reflet.size = (0, 0)
+            self.capitaine_label.opacity = 0
+        # Silhouette du maillot, avec manches et col (sens anti-horaire).
         pts = [
-            (.32, .96), (.15, .88), (.02, .63), (.20, .52), (.27, .65),
-            (.27, .25), (.73, .25), (.73, .65), (.80, .52), (.98, .63),
-            (.85, .88), (.68, .96), (.59, .87), (.41, .87)
+            (0.32, 0.96),  # 0 : épaule gauche
+            (0.15, 0.88),  # 1 : haut manche gauche
+            (0.02, 0.63),  # 2 : bas manche gauche (ext.)
+            (0.20, 0.52),  # 3 : bas manche gauche (int.)
+            (0.27, 0.65),  # 4 : aisselle gauche
+            (0.27, 0.25),  # 5 : bas gauche
+            (0.73, 0.25),  # 6 : bas droit
+            (0.73, 0.65),  # 7 : aisselle droite
+            (0.80, 0.52),  # 8 : bas manche droite (int.)
+            (0.98, 0.63),  # 9 : bas manche droite (ext.)
+            (0.85, 0.88),  # 10 : haut manche droite
+            (0.68, 0.96),  # 11 : épaule droite
+            (0.59, 0.87),  # 12 : col droit
+            (0.41, 0.87),  # 13 : col gauche
         ]
         verts = []
         for a, b in pts:
-            verts.extend([x + a * w, y + b * h, 0, 0])
+            # (x, y, u, v) : u/v normalisés évitent les artefacts si tu ajoutes une texture
+            verts.extend([x + a * w, y + b * h, a, b])
         self.tissu.vertices = verts
+        # Décomposition en triangles sans traverser l'échancrure du col (13 -> 12).
         self.tissu.indices = [
-            0, 13, 4, 0, 4, 1, 1, 4, 3, 1, 3, 2, 13, 12, 11, 13, 11, 4,
-            4, 11, 7, 4, 7, 5, 5, 7, 6, 11, 10, 7, 10, 9, 8, 10, 8, 7
+            # Torse principal (5, 6, 7, 4)
+            5, 6, 7,   5, 7, 4,
+            # Manche gauche (1, 2, 3, 4)
+            1, 2, 3,   1, 3, 4,
+            # Épaule / haut gauche autour du col (0, 1, 4, 13)
+            0, 1, 4,   0, 4, 13,
+            # Manche droite (7, 8, 9, 10)
+            7, 8, 9,   7, 9, 10,
+            # Épaule / haut droit autour du col (12, 7, 10, 11)
+            12, 7, 10, 12, 10, 11,
+            # Pont sous le col (4, 7, 12, 13)
+            4, 7, 12,  4, 12, 13,
         ]
-        self.bord.points = [v for a, b in pts + [pts[0]] for v in (x + a * w, y + b * h)]
-
+        self.bord.close = True
+        self.bord.points = [v for a, b in pts for v in (x + a * w, y + b * h)]
         self.num.pos = (x + .27 * w, y + .36 * h)
         self.num.size = (.46 * w, .40 * h)
         self.num.font_size = max(dp(8), h * .27)
-
         # Initiale du nom et prénom sous le maillot
         if self.poste == 'GB':
             # Gardien : une seule ligne, remontée légèrement
-            self.nom_label.pos = (
-                bx - .50 * bw,
-                y - .12 * h
-            )
+            self.nom_label.pos = (bx - .50 * bw, y - .12 * h)
             self.nom_label.size = (2.00 * bw, .25 * h)
-        
         else:
             # Joueurs de champ : deux lignes
-            self.nom_label.pos = (
-                bx - .35 * bw,
-                y - .25 * h - dp(8)
-            )
+            self.nom_label.pos = (bx - .35 * bw,y - .25 * h - dp(8))
             self.nom_label.size = (1.70 * bw, .50 * h)
-        
         self.nom_label.text_size = self.nom_label.size
         self.nom_label.halign = 'center'
         self.nom_label.valign = 'middle'
         self.nom_label.font_size = max(dp(12), min(dp(15), h * .20))
         self.nom_label.bold = True
-
         # Carton (haut droite)
         self.badge_color.rgba = (
             (1, .82, .05, 1) if self.carton in ('jaune', 'double')
@@ -468,7 +501,6 @@ class Maillot(ButtonBehavior, FloatLayout):
         self.double_jaune.pos = self.carte.pos
         self.double_jaune.size = self.carte.size
         self.double_jaune.font_size = max(dp(7), h * .12)
-
         # Blessure (haut gauche)
         self.icones.text = ''
         cx, cy = x + .13 * w, y + .83 * h
@@ -482,88 +514,52 @@ class Maillot(ButtonBehavior, FloatLayout):
         self.croix_v.points = [cx, cy - longueur, cx, cy + longueur]
         self.croix_h.width = dp(1.05)
         self.croix_v.width = dp(1.05)
-
         # Buts marqués (bas droite)
         try:
             buts = max(0, int(self.buts or 0))
         except (ValueError, TypeError):
             buts = 0
-
         # Masquer tous les ballons par défaut
         for ballon in self.ballons:
             ballon.opacity = 0
             ballon.size = (0, 0)
-
         self.nb_buts.text = ''
         self.nb_buts.opacity = 0
-
         if buts > 0:
-
             # Ballons légèrement plus gros
             taille = min(.20 * w, .22 * h)
             espace = taille * .05
-
             if buts <= 3:
-
                 # Afficher autant de ballons que de buts
                 nombre = buts
-
                 largeur = (
                     nombre * taille
                     + (nombre - 1) * espace
                 )
-
                 # Alignement à droite du maillot
                 depart_x = x + .96 * w - largeur
                 position_y = y + .27 * h
-
                 for i in range(nombre):
                     ballon = self.ballons[i]
-
-                    ballon.pos = (
-                        depart_x + i * (taille + espace),
-                        position_y
-                    )
-
+                    ballon.pos = (depart_x + i * (taille + espace),position_y)
                     ballon.size = (taille, taille)
                     ballon.opacity = 1
-
             else:
-
                 # Plus de 3 buts : un seul ballon + le nombre
                 ballon = self.ballons[0]
-
-                ballon.pos = (
-                    x + .60 * w,
-                    y + .27 * h
-                )
-
+                ballon.pos = (x + .60 * w, y + .27 * h )
                 ballon.size = (taille, taille)
                 ballon.opacity = 1
-
                 # Nombre de buts en noir
                 self.nb_buts.text = str(buts)
                 self.nb_buts.color = (0, 0, 0, 1)
                 self.nb_buts.opacity = 1
-
-                self.nb_buts.pos = (
-                    x + .60 * w + taille,
-                    y + .25 * h
-                )
-
-                self.nb_buts.size = (
-                    .20 * w,
-                    .22 * h
-                )
-
+                self.nb_buts.pos = (x + .60 * w + taille,y + .25 * h)
+                self.nb_buts.size = (.20 * w,.22 * h)
                 self.nb_buts.text_size = self.nb_buts.size
                 self.nb_buts.halign = 'center'
                 self.nb_buts.valign = 'middle'
-
-                self.nb_buts.font_size = max(
-                    dp(9),
-                    min(dp(13), h * .16)
-                )
+                self.nb_buts.font_size = max(dp(9),min(dp(13), h * .16) )
 
 def ouvrir_composition(joueurs, selection, formation, positions, on_valider, details=None):
     """Ouvre la composition graphique."""
@@ -585,19 +581,15 @@ def ouvrir_composition(joueurs, selection, formation, positions, on_valider, det
          str(j.get('prenom', '')).strip()).strip()
         for j in joueurs if isinstance(j, dict)
     ))
-
     noms = [n for n in noms if n]
     # Conserver aussi les joueurs manuels déjà convoqués.
     noms = sorted(set(noms) | set(selection) | set(positions.values()))
     choisis = dict(positions)
-
     # Joueurs sélectionnés initialement pour le match
     selectionnes = set(selection)
-    
     # Joueurs déjà affectés au banc
     banc = set(details.get("__banc__", [])) & selectionnes
     banc -= set(choisis.values())
-    
     # Joueurs sélectionnés mais pas encore affectés
     disponibles = selectionnes - set(choisis.values()) - banc
     formations = (
@@ -622,22 +614,11 @@ def ouvrir_composition(joueurs, selection, formation, positions, on_valider, det
     root.add_widget(top)
     terrain = Terrain()
     root.add_widget(terrain)
-    ligne_banc = BoxLayout(
-        size_hint_y=None,
-        height=dp(42),
-        spacing=dp(6)
-    )
-    
+    ligne_banc = BoxLayout(size_hint_y=None,height=dp(42),spacing=dp(6))
     banc_header = BoutonStyle(text='Banc de touche : 0')
-    
-    dispos_header = BoutonStyle(
-        text='Joueurs dispos : 0',
-        couleur=(.18, .45, .75, 1)
-    )
-    
+    dispos_header = BoutonStyle(text='Joueurs dispos : 0',couleur=(.18, .45, .75, 1))
     ligne_banc.add_widget(banc_header)
     ligne_banc.add_widget(dispos_header)
-    
     root.add_widget(ligne_banc)
 
     def modifier_banc(*_):
@@ -679,30 +660,16 @@ def ouvrir_composition(joueurs, selection, formation, positions, on_valider, det
         p.open()
     banc_header.bind(on_release=modifier_banc)
     def afficher_disponibles(*_):
-
-        contenu = BoxLayout(
-            orientation='vertical',
-            spacing=dp(6),
-            padding=dp(8)
-        )
-    
-        defilement = ScrollView(bar_width=dp(5))
-    
-        liste = BoxLayout(
-            orientation='vertical',
-            size_hint_y=None,
-            spacing=dp(4)
-        )
-    
+        contenu = BoxLayout(orientation='vertical', spacing=dp(6),padding=dp(8))
+        defilement = ScrollView(bar_width=dp(0))
+        liste = BoxLayout(orientation='vertical',size_hint_y=None,spacing=dp(4))
         liste.bind(minimum_height=liste.setter('height'))
-    
         # Uniquement les joueurs non affectés
         joueurs_dispos = sorted(
             selectionnes
             - set(choisis.values())
             - banc
         )
-    
         if not joueurs_dispos:
             liste.add_widget(Label(
                 text='Aucun joueur disponible',
@@ -710,7 +677,6 @@ def ouvrir_composition(joueurs, selection, formation, positions, on_valider, det
                 size_hint_y=None,
                 height=dp(45)
             ))
-    
         for nom in joueurs_dispos:
             ligne = Label(
                 text=nom,
@@ -720,37 +686,23 @@ def ouvrir_composition(joueurs, selection, formation, positions, on_valider, det
                 halign='left',
                 valign='middle'
             )
-    
             ligne.bind(
                 size=lambda obj, val: setattr(
                     obj, 'text_size', val
                 )
             )
-    
             liste.add_widget(ligne)
-    
         defilement.add_widget(liste)
         contenu.add_widget(defilement)
-    
-        fermer = BoutonStyle(
-            text='Fermer',
-            size_hint_y=None,
-            height=dp(44)
-        )
-    
+        fermer = BoutonStyle(text='Fermer',size_hint_y=None,height=dp(44))
         contenu.add_widget(fermer)
-    
         p = popup_style(
             f'Joueurs disponibles ({len(joueurs_dispos)})',
             contenu,
             (.9, .75)
         )
-    
         fermer.bind(on_release=lambda *_: p.dismiss())
-    
         p.open()
-    
-    
     dispos_header.bind(on_release=afficher_disponibles)
     bas = BoxLayout(size_hint_y=None,height=dp(46),spacing=dp(6))
     annuler = BoutonStyle(text='Annuler', couleur=(.45,.48,.5,1))
@@ -859,11 +811,8 @@ def ouvrir_composition(joueurs, selection, formation, positions, on_valider, det
             - set(choisis.values())
             - banc
         )
-        
         compteur.text = f'{len(choisis)}/{format_jeu} titulaires'
-        
         banc_header.text = f'Banc de touche : {len(banc)}'
-        
         dispos_header.text = f'Joueurs dispos : {len(disponibles)}'
 
     def _carte_section(spacing=dp(6), padding=dp(10)):
@@ -1088,11 +1037,9 @@ def ouvrir_composition(joueurs, selection, formation, positions, on_valider, det
                         _set_erreur('Numéro déjà attribué à ' + autre)
                         return
             ancien = choisis.get(cle)
-
             if ancien and ancien != n:
                 selectionnes.add(ancien)
                 banc.discard(ancien)
-            
                 infos_ancien = details.get(ancien)
                 if isinstance(infos_ancien, dict):
                     infos_ancien['capitaine'] = False
@@ -1115,17 +1062,13 @@ def ouvrir_composition(joueurs, selection, formation, positions, on_valider, det
 
         def vider(*_):
             ancien = choisis.pop(cle, None)
-        
             if ancien:
                 banc.discard(ancien)
-        
                 infos_ancien = details.get(ancien)
                 if isinstance(infos_ancien, dict):
                     infos_ancien['capitaine'] = False
-        
             p.dismiss()
             afficher()
-
         ok.bind(on_release=affecter)
         retirer.bind(on_release=vider)
         fermer.bind(on_release=lambda *_: p.dismiss())
