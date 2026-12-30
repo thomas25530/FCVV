@@ -107,15 +107,15 @@ class SettingsScreen(Screen):
         h_row = res_d(95)
         h_row_tall = res_d(120)
         h_btn = res_d(75)
-        f_title = res_s(24)
+        f_title = res_s(22)
         f_text = res_s(20)
         f_small = res_s(16)
-        current_font = 24
+        current_font = 22
         current_refresh = 5
         current_news_period = 15
         current_dark_mode = False
         if hasattr(app, 'config') and app.config.has_section('User'):
-            current_font = int(app.config.get('User', 'font_size_factor', fallback=24))
+            current_font = int(app.config.get('User', 'font_size_factor', fallback=22))
             current_refresh = int(app.config.get('User', 'refresh_interval', fallback=5))
             current_news_period = int(app.config.get('User', 'news_period', fallback=15))
             current_dark_mode = app.config.getboolean('User', 'dark_mode')
@@ -494,7 +494,7 @@ class SettingsScreen(Screen):
             if hasattr(app, "config"):
                 if not app.config.has_section("User"):
                     app.config.add_section("User")
-                app.config.set("User", "font_size_factor", "24")
+                app.config.set("User", "font_size_factor", "22")
                 app.config.set("User", "refresh_interval", "5")
                 app.config.set("User", "news_period", "15")
                 app.config.set("User", "dark_mode", "0")
